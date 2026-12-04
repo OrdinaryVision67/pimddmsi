@@ -1,8 +1,8 @@
 """Shared Blender helpers for the Eclipse models.
 
-Style target: current Roblox "huge pet" models - chunky low-poly facets (flat shading) with a
-hand-painted flat-colour texture. Shapes are blocked out with metaballs, remeshed, then
-decimated to a faceted low-poly mesh; markings are painted on the dense copy and baked down.
+Style target: voxel pets. Shapes are blocked out as smooth meshes here, then tools/blender/voxel.py
+rebuilds them from cubes on one grid and colours each voxel from the paint recipes in
+eclipse_models.py (one palette swatch per colour).
 """
 import bpy, bmesh, math, os, sys
 import numpy as np
@@ -237,7 +237,7 @@ def mirror_copy(ob, name):
     activate(cp)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.mesh.flip_normals()
+    bpy.ops.mesh.normals_make_consistent(inside=False)  # mirroring turns the faces inside out
     bpy.ops.object.mode_set(mode="OBJECT")
     return cp
 

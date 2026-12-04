@@ -25,8 +25,8 @@ ELBOW = V((1.45, -0.2, 3.1))
 WRIST = V((2.35, 0.2, 3.95))
 TIPS = [V(p) for p in ((3.95, 0.6, 3.8), (4.25, 0.9, 2.8), (3.65, 1.15, 1.85), (2.55, 1.05, 1.35))]
 ROOT_BACK = V((0.62, 0.55, 1.85))
-HALO_C = V((0, -0.2, 3.75))
-HALO_R = 1.05
+HALO_C = V((0, 0.0, 4.25))
+HALO_R = 1.15
 CORE = V((0, -1.35, 1.6))
 EYES = V((0, -2.4, 3.12))
 TAIL = [V(p) for p in ((0, 1.45, 1.42), (0, 2.0, 1.22), (0.2, 2.45, 0.95), (0.6, 2.85, 0.62), (1.05, 2.95, 0.42),
@@ -47,6 +47,15 @@ def mx(p, s):
     return V((p[0] * s, p[1], p[2]))
 
 
+HEAD_SCALE = 1.35  # voxel models need a big head for the face to read
+
+
+def hs(p):
+    """Head-group point after the head is scaled up about the neck joint."""
+    return NECK + (V(p) - NECK) * HEAD_SCALE
+
+
+
 # ------------------------------------------------------------------ skeleton
 def bone_list():
     b = [("Root", V((0, 0, 0)), V((0, 0, 0.4)), None),
@@ -54,8 +63,8 @@ def bone_list():
          ("Chest", V((0, 0.05, 1.45)), V((0, -0.85, 1.6)), "Hips"),
          ("Neck1", V((0, -0.85, 1.6)), V((0, -1.25, 2.2)), "Chest"),
          ("Neck2", V((0, -1.25, 2.2)), NECK, "Neck1"),
-         ("Head", NECK, V((0, -2.3, 3.0)), "Neck2"),
-         ("Jaw", JAW_HINGE, jaw_rot((0, -2.75, 2.6)), "Head"),
+         ("Head", NECK, hs((0, -2.3, 3.0)), "Neck2"),
+         ("Jaw", hs(JAW_HINGE), hs(jaw_rot((0, -2.75, 2.6))), "Head"),
          ("Halo", HALO_C, HALO_C + V((0, 0.4, 0)), "Chest")]
     parent = "Hips"
     for i in range(len(TAIL) - 1):
@@ -356,7 +365,7 @@ BUDGET = {"Head_Horns": 1100, "Body_Claws": 700, "WingL_Bones": 800, "WingL_Glow
 def skin_dragon(parts, arm):
     for name, ob in parts.items():
         if name in ("Body_Spines", "Body_Claws"):
-            pass  # weighted per piece before joining
+            weight_blend(ob, BODY_BONES, power=4, top=3)  # follow the body skin they sit on
         elif name == "Body_Body":
             weight_blend(ob, BODY_BONES, power=4, top=3)
         elif name.startswith("Head_"):
@@ -373,5 +382,5 @@ def skin_dragon(parts, arm):
 
 
 def pivots():
-    return {"Head": NECK, "Jaw": JAW_HINGE, "WingL": SHOULDER, "WingR": mx(SHOULDER, -1), "Halo": HALO_C,
-            "Core": CORE, "Eyes": EYES}
+    return {"Head": NECK, "Jaw": hs(JAW_HINGE), "WingL": SHOULDER, "WingR": mx(SHOULDER, -1), "Halo": HALO_C,
+            "Core": CORE, "Eyes": hs(EYES)}

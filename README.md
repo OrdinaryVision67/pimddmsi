@@ -73,10 +73,10 @@ Rojo only touches these three folders. Everything else in your place (maps, othe
 
 | File | What it is |
 | --- | --- |
-| `EclipseRequiemDragon.fbx` | The pet: a white faceted dragon (Roblox "huge pet" style), 23 named parts on one 29-bone skeleton, about 11k triangles, hand-painted textures embedded |
-| `EclipseEgg.fbx` | The egg: faceted shell with painted swirls, gold filigree, black-sun emblem, glowing fractures, talon cradle, about 5k triangles |
+| `EclipseRequiemDragon.fbx` | The pet: a white voxel dragon (cubes of 0.125 studs at import scale), 23 named parts on one 29-bone skeleton, about 21k triangles, one small palette texture embedded |
+| `EclipseEgg.fbx` | The egg, also voxels: painted shell, gold filigree, black-sun emblem, glowing fractures, talon cradle, about 12k triangles |
 | `*.blend` | The Blender source files. Open them, tweak them, re-export |
-| `textures/` | The baked hand-painted colour maps (already embedded in the FBX files) |
+| `textures/` | The palette textures: one colour swatch per voxel colour (already embedded in the FBX files) |
 | `renders/` | Lit preview renders |
 
 `assets/storyboard/storyboard.png` is the beat-by-beat design of the hatch, rendered with these models.
@@ -123,7 +123,7 @@ If anything in the hatch fails, Output shows a line starting with `[EclipseEgg] 
 These steps need Blender 5.3, plus [earshot](https://github.com/Leonxlnx/earshot) for audio.
 
 ```sh
-# Models: rebuilds both models, paints + bakes textures, rigs the dragon, exports FBX + .blend, writes src/shared/Rigs/*
+# Models: sculpts both models, voxelizes and colours them, rigs the dragon, exports FBX + .blend, writes src/shared/Rigs/*
 blender -b --python tools/blender/eclipse_models.py -- . --preview
 # Motion preview video of PetMotion.json on the rigged dragon
 blender -b --python tools/blender/anim_preview.py -- . 8 24 640

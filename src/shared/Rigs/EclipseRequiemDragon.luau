@@ -2,14 +2,14 @@
 -- Pivot points in the creature frame: (right, up, forward) / total height, origin at the
 -- bottom-centre of the model bounds. See src/shared/Rig.luau.
 return {
-	HeightStuds = 5.7298,
+	HeightStuds = 5.8750,
 	Pivots = {
-		Head = { -0.0000, 0.4555, 0.2489 },
-		Jaw = { -0.0000, 0.4886, 0.3099 },
-		WingL = { -0.0960, 0.3595, 0.0743 },
-		WingR = { 0.0960, 0.3595, 0.0743 },
-		Halo = { -0.0000, 0.6649, 0.0220 },
-		Core = { -0.0000, 0.2897, 0.2227 },
-		Eyes = { -0.0000, 0.5550, 0.4059 },
+		Head = { -0.0000, 0.4553, 0.1915 },
+		Jaw = { -0.0000, 0.4990, 0.2719 },
+		WingL = { -0.0936, 0.3617, 0.0213 },
+		WingR = { 0.0936, 0.3617, 0.0213 },
+		Halo = { -0.0000, 0.7447, -0.0638 },
+		Core = { -0.0000, 0.2936, 0.1660 },
+		Eyes = { -0.0000, 0.5863, 0.3983 },
 	},
 }
