@@ -1,0 +1,10 @@
+# Rojo build output
+*.rbxl
+*.rbxlx
+*.rbxm
+*.rbxmx
+!assets/**/*.rbxm
+sourcemap.json
+
+# Blender backups
+*.blend1
