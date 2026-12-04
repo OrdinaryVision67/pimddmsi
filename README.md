@@ -73,10 +73,10 @@ Rojo only touches these three folders. Everything else in your place (maps, othe
 
 | File | What it is |
 | --- | --- |
-| `EclipseRequiemDragon.fbx` | The pet: 19 named parts, about 35k triangles, with baked textures embedded (scales, gold belly plates, ember wings) |
-| `EclipseEgg.fbx` | The egg: shell, gold filigree, black-sun emblem, glowing fractures, talon cradle, about 16k triangles |
+| `EclipseRequiemDragon.fbx` | The pet: a white faceted dragon (Roblox "huge pet" style), 23 named parts on one 29-bone skeleton, about 11k triangles, hand-painted textures embedded |
+| `EclipseEgg.fbx` | The egg: faceted shell with painted swirls, gold filigree, black-sun emblem, glowing fractures, talon cradle, about 5k triangles |
 | `*.blend` | The Blender source files. Open them, tweak them, re-export |
-| `textures/` | The baked colour and normal maps (already embedded in the FBX files) |
+| `textures/` | The baked hand-painted colour maps (already embedded in the FBX files) |
 | `renders/` | Lit preview renders |
 
 `assets/storyboard/storyboard.png` is the beat-by-beat design of the hatch, rendered with these models.
@@ -84,11 +84,15 @@ Rojo only touches these three folders. Everything else in your place (maps, othe
 ### Import them into Studio (once)
 
 1. **Avatar tab → Import 3D**, or **File → Import 3D**. Select `assets/models/EclipseRequiemDragon.fbx`.
-2. In the import window, keep the defaults. Check that **Rig Type** is **No Rig**, then click **Import**. A Model named `EclipseRequiemDragon` appears in Workspace.
+2. In the import window, keep the defaults. **Rig Type** should say **Custom**: the dragon has a skeleton and the game animates it. Click **Import**. A Model named `EclipseRequiemDragon` appears in Workspace.
 3. Do the same for `assets/models/EclipseEgg.fbx`.
 4. **Optional:** drag both Models into a Folder named `EclipseEggAssets` in **ReplicatedStorage**. If you leave them in Workspace, the game moves them there automatically when you press Play.
 
-Don't rename the parts inside the models. The game finds them by name (`Head_Skull`, `Jaw_Jaw`, `WingL_Membrane`, `Halo_Glow_Ring`...). It colours them from `Config.PartStyles`: gold parts become Foil, `Glow` parts become Neon, and textured parts keep their imported textures. It animates the head, jaw, wings and halo from the joint positions in `src/shared/Rigs/`.
+Don't rename the parts or bones inside the models. The game finds them by name (`Head_Skull`, `WingL_Membrane`, `Tail3`, `WingArm_L`...) and colours parts from `Config.PartStyles` (`Glow` parts become Neon; textured parts keep their imported textures).
+
+### Animation
+
+The dragon is animated in code: `src/shared/Rig.luau` writes `Bone.Transform` every frame from the clips in `src/shared/PetMotion.json`. **Idle** has wing beats, a swishing tail wave, breathing, and head and jaw motion; it speeds up and leans forward while following a running player. **Roar** plays in the hatch reveal. Tune the motion by editing amplitudes, speeds and phases in that file. `tools/blender/anim_preview.py` renders the same motion to a video. If the model is imported without its skeleton, the game falls back to swinging the head, jaw, wings and halo as whole parts.
 
 Until the models are imported, Output prints a warning and the stand shows a placeholder.
 
@@ -119,8 +123,10 @@ If anything in the hatch fails, Output shows a line starting with `[EclipseEgg] 
 These steps need Blender 5.3, plus [earshot](https://github.com/Leonxlnx/earshot) for audio.
 
 ```sh
-# Models: rebuilds both models, bakes textures, exports FBX + .blend, writes src/shared/Rigs/*
+# Models: rebuilds both models, paints + bakes textures, rigs the dragon, exports FBX + .blend, writes src/shared/Rigs/*
 blender -b --python tools/blender/eclipse_models.py -- . --preview
+# Motion preview video of PetMotion.json on the rigged dragon
+blender -b --python tools/blender/anim_preview.py -- . 8 24 640
 # Lit renders (uses your GPU if Cycles has one configured)
 blender -b --python tools/blender/render_beauty.py -- . 128 1600
 # Storyboard frames (needs Pillow for the text overlay step)

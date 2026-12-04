@@ -1,0 +1,63 @@
+{
+	"_comment": "Procedural pet animation shared by the game (src/shared/Rig.luau) and the Blender preview (tools/blender/anim_preview.py). Each bone rotates about the creature's own axes (X right, Y up, Z back) by the sum of terms [amplitude, frequency (rad/s), phase] -> amplitude * sin(frequency * t + phase), plus Bias. Spin adds rate * t around Z. Body offsets are in creature heights.",
+	"Idle": {
+		"Body": { "Y": [[0.018, 2.4, 3.14]] },
+		"Bones": {
+			"Chest": { "X": [[0.03, 2.4, 0.4]] },
+			"Neck1": { "X": [[0.04, 1.2, 0.0]], "Y": [[0.05, 0.6, 0.0]] },
+			"Neck2": { "X": [[0.05, 1.2, -0.5]], "Y": [[0.06, 0.6, -0.4]] },
+			"Head": { "X": [[0.06, 1.2, -1.0], [0.03, 2.4, 0.0]], "Y": [[0.12, 0.6, -0.8]], "Z": [[0.04, 0.9, 0.0]] },
+			"Jaw": { "X": [[0.05, 0.9, 0.0]], "Bias": [-0.06, 0, 0] },
+			"Halo": { "Spin": 0.6 },
+			"Tail1": { "Y": [[0.1, 1.5, 0.0]], "X": [[0.04, 1.2, 0.0]] },
+			"Tail2": { "Y": [[0.14, 1.5, -0.7]], "X": [[0.05, 1.2, -0.5]] },
+			"Tail3": { "Y": [[0.18, 1.5, -1.4]], "X": [[0.05, 1.2, -1.0]] },
+			"Tail4": { "Y": [[0.22, 1.5, -2.1]], "X": [[0.06, 1.2, -1.5]] },
+			"Tail5": { "Y": [[0.28, 1.5, -2.8]], "X": [[0.06, 1.2, -2.0]] },
+			"FrontLeg_L": { "X": [[0.1, 2.4, 0.6]] },
+			"FrontLeg_R": { "X": [[0.1, 2.4, 1.2]] },
+			"HindLeg_L": { "X": [[0.08, 2.4, 1.6]] },
+			"HindLeg_R": { "X": [[0.08, 2.4, 2.2]] },
+			"WingArm_L": { "Z": [[0.42, 2.4, 0.0]], "Y": [[0.08, 2.4, 1.2]] },
+			"WingArm_R": { "Z": [[-0.42, 2.4, 0.0]], "Y": [[-0.08, 2.4, 1.2]] },
+			"WingFore_L": { "Z": [[0.3, 2.4, -0.7]] },
+			"WingFore_R": { "Z": [[-0.3, 2.4, -0.7]] },
+			"WingFinger1_L": { "Z": [[0.14, 2.4, -1.3]] },
+			"WingFinger1_R": { "Z": [[-0.14, 2.4, -1.3]] },
+			"WingFinger2_L": { "Z": [[0.14, 2.4, -1.4]], "X": [[0.05, 2.4, -1.4]] },
+			"WingFinger2_R": { "Z": [[-0.14, 2.4, -1.4]], "X": [[0.05, 2.4, -1.4]] },
+			"WingFinger3_L": { "Z": [[0.12, 2.4, -1.5]], "X": [[0.08, 2.4, -1.5]] },
+			"WingFinger3_R": { "Z": [[-0.12, 2.4, -1.5]], "X": [[0.08, 2.4, -1.5]] },
+			"WingFinger4_L": { "Z": [[0.1, 2.4, -1.6]], "X": [[0.1, 2.4, -1.6]] },
+			"WingFinger4_R": { "Z": [[-0.1, 2.4, -1.6]], "X": [[0.1, 2.4, -1.6]] }
+		}
+	},
+	"Roar": {
+		"Body": { "Bias": [0, 0.02, 0.03] },
+		"Bones": {
+			"Chest": { "Bias": [0.12, 0, 0] },
+			"Neck1": { "Bias": [0.12, 0, 0] },
+			"Neck2": { "Bias": [0.1, 0, 0] },
+			"Head": { "Bias": [0.28, 0, 0], "Y": [[0.03, 40, 0]], "Z": [[0.03, 37, 1]] },
+			"Jaw": { "Bias": [-0.62, 0, 0], "X": [[0.03, 45, 0]] },
+			"Halo": { "Spin": 2.6 },
+			"Tail1": { "Bias": [-0.12, 0, 0], "Y": [[0.08, 9, 0]] },
+			"Tail2": { "Bias": [-0.12, 0, 0], "Y": [[0.12, 9, -0.8]] },
+			"Tail3": { "Bias": [-0.1, 0, 0], "Y": [[0.16, 9, -1.6]] },
+			"Tail4": { "Bias": [-0.08, 0, 0], "Y": [[0.2, 9, -2.4]] },
+			"Tail5": { "Bias": [-0.06, 0, 0], "Y": [[0.26, 9, -3.2]] },
+			"FrontLeg_L": { "Bias": [0.25, 0, 0] },
+			"FrontLeg_R": { "Bias": [0.25, 0, 0] },
+			"WingArm_L": { "Bias": [0, -0.15, -0.34], "Z": [[0.04, 30, 0]] },
+			"WingArm_R": { "Bias": [0, 0.15, 0.34], "Z": [[-0.04, 30, 0]] },
+			"WingFore_L": { "Bias": [0, 0, -0.25] },
+			"WingFore_R": { "Bias": [0, 0, 0.25] },
+			"WingFinger1_L": { "Bias": [0, 0, -0.12] },
+			"WingFinger1_R": { "Bias": [0, 0, 0.12] },
+			"WingFinger3_L": { "Bias": [-0.12, 0, 0] },
+			"WingFinger3_R": { "Bias": [-0.12, 0, 0] },
+			"WingFinger4_L": { "Bias": [-0.2, 0, 0] },
+			"WingFinger4_R": { "Bias": [-0.2, 0, 0] }
+		}
+	}
+}

@@ -68,7 +68,9 @@ end
 local function stylePart(part: BasePart, name: string)
 	local rule = styleFor(name)
 	local sa = part:FindFirstChildOfClass("SurfaceAppearance")
-	if rule.Textured and sa then
+	-- The Importer puts a baked colour map either in a SurfaceAppearance or in MeshPart.TextureID.
+	local hasTexture = sa ~= nil or (part:IsA("MeshPart") and part.TextureID ~= "")
+	if rule.Textured and hasTexture then
 		part.Color = Color3.new(1, 1, 1)
 	else
 		if sa then
@@ -109,13 +111,23 @@ local function normalise(raw: Model, frontFrom: string, frontTo: string): Model
 	for _, d in raw:GetDescendants() do
 		if d:IsA("BasePart") then
 			stylePart(d, partName(d, raw))
-		elseif d:IsA("Script") or d:IsA("LocalScript") then
+		elseif d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Animator") or d:IsA("AnimationController") then
+			-- Bones are driven by Rig.luau; an Animator could overwrite Bone.Transform.
 			d:Destroy()
 		end
 	end
-	local a = Assets.findPart(raw, frontFrom)
-	local b = Assets.findPart(raw, frontTo)
-	local forward = if a and b then horizontal(b.Position - a.Position) else Vector3.new(0, 0, -1)
+	local forward = Vector3.new(0, 0, -1)
+	local hips = raw:FindFirstChild("Hips", true)
+	local headBone = raw:FindFirstChild("Head", true)
+	if hips and hips:IsA("Bone") and headBone and headBone:IsA("Bone") then
+		forward = horizontal(headBone.WorldPosition - hips.WorldPosition)
+	else
+		local a = Assets.findPart(raw, frontFrom)
+		local b = Assets.findPart(raw, frontTo)
+		if a and b then
+			forward = horizontal(b.Position - a.Position)
+		end
+	end
 	-- Bounds in the creature's own frame (matches tools/blender/eclipse_models.py frame_coords).
 	-- GetBoundingBox follows the PrimaryPart's orientation when one is set, so clear it first.
 	raw.PrimaryPart = nil

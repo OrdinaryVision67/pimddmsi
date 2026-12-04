@@ -2,18 +2,9 @@
 -- Pivot points in the creature frame: (right, up, forward) / total height, origin at the
 -- bottom-centre of the model bounds. See src/shared/Rig.luau.
 return {
-	HeightStuds = 3.5626,
+	HeightStuds = 3.5891,
 	Pivots = {
-		Emblem = { 0.0003, 0.6297, 0.2567 },
-		Top = { 0.0001, 0.9652, -0.0336 },
-	},
-	Parts = {
-		"Egg_Shell",
-		"Egg_Gold_Bands",
-		"Egg_Emblem",
-		"Egg_Glow_Corona",
-		"Egg_Glow_Cracks",
-		"Egg_Gold_Talons",
-		"Egg_Base",
+		Emblem = { 0.0014, 0.6258, 0.2537 },
+		Top = { -0.0000, 0.9586, -0.0356 },
 	},
 }

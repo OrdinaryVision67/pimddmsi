@@ -26,7 +26,7 @@ Config.Pets = {
 		Realm = "ECLIPSE REALM",
 		Rarity = "Requiem",
 		Model = "EclipseRequiemDragon",
-		FollowHeight = 3.4, -- studs, as a follower
+		FollowHeight = 4.6, -- studs, as a follower (wings up)
 		HatchHeight = 11, -- studs, in the reveal
 		Lore = { "BEFORE THE FIRST DAWN...", "SOMETHING DEVOURED THE SUN" },
 	},
@@ -47,13 +47,18 @@ Config.Rarities = {
 -- Textured = keep the SurfaceAppearance the Importer created from the baked textures.
 export type PartStyle = { Keys: { string }, Color: Color3, Material: Enum.Material, Glow: boolean?, Textured: boolean?, Reflectance: number? }
 Config.PartStyles = {
-	{ Keys = { "Glow" }, Color = Color3.fromRGB(255, 150, 40), Material = Enum.Material.Neon, Glow = true },
-	{ Keys = { "Horns", "Spines", "Gold", "Talons" }, Color = Color3.fromRGB(255, 180, 52), Material = Enum.Material.Foil, Reflectance = 0.12 },
-	{ Keys = { "Teeth", "Claws" }, Color = Color3.fromRGB(238, 226, 200), Material = Enum.Material.SmoothPlastic },
-	{ Keys = { "Emblem", "Band" }, Color = Color3.fromRGB(8, 6, 12), Material = Enum.Material.SmoothPlastic },
-	{ Keys = { "Membrane" }, Textured = true, Color = Color3.fromRGB(78, 20, 64), Material = Enum.Material.SmoothPlastic },
-	{ Keys = { "Shell" }, Textured = true, Color = Color3.fromRGB(62, 30, 92), Material = Enum.Material.SmoothPlastic },
-	{ Keys = { "" }, Textured = true, Color = Color3.fromRGB(38, 28, 56), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "Eyes" }, Color = Color3.fromRGB(80, 190, 255), Material = Enum.Material.Neon, Glow = true },
+	{ Keys = { "Shine" }, Color = Color3.fromRGB(255, 255, 255), Material = Enum.Material.Neon },
+	{ Keys = { "Pupil", "EyeRim" }, Color = Color3.fromRGB(14, 16, 40), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "Gold", "Claw" }, Color = Color3.fromRGB(255, 188, 60), Material = Enum.Material.SmoothPlastic, Reflectance = 0.04 },
+	{ Keys = { "Band", "Emblem" }, Color = Color3.fromRGB(12, 12, 30), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "Glow" }, Color = Color3.fromRGB(255, 165, 45), Material = Enum.Material.Neon, Glow = true },
+	{ Keys = { "Horns", "Spines" }, Color = Color3.fromRGB(45, 110, 240), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "Teeth", "Bones" }, Color = Color3.fromRGB(246, 246, 252), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "Base" }, Color = Color3.fromRGB(22, 22, 44), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "Membrane" }, Textured = true, Color = Color3.fromRGB(60, 120, 230), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "Shell" }, Textured = true, Color = Color3.fromRGB(18, 20, 52), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "" }, Textured = true, Color = Color3.fromRGB(238, 240, 250), Material = Enum.Material.SmoothPlastic },
 } :: { PartStyle }
 
 Config.Sounds = {

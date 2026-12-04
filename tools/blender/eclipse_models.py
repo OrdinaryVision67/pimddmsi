@@ -1,41 +1,151 @@
-"""Builds the Eclipse Requiem Dragon and Eclipse Egg as real, textured Roblox-ready models.
+"""Builds the white Eclipse Requiem Dragon (rigged) and the Eclipse Egg as Roblox-ready FBX models.
 
 Usage:  blender -b --python tools/blender/eclipse_models.py -- <repo_root> [--preview] [--no-bake] [--only dragon|egg]
-Writes assets/models/{EclipseRequiemDragon,EclipseEgg}.{blend,fbx} + textures/ + previews/.
-Import the .fbx files into Studio with File > Import 3D (see README).
+Writes assets/models/{EclipseRequiemDragon,EclipseEgg}.{blend,fbx} + textures/ + previews/, and the
+joint data the game uses (src/shared/Rigs/*.luau). Import the FBX files with Studio's Import 3D.
 """
-import json, math, os, sys
+import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bpy
+import numpy as np
 from mathutils import Vector
 import eclipse_lib as L
-from eclipse_lib import tris, paint, smoothstep
+from eclipse_lib import tris, paint_np, sstep, mix, polyline_dist, spiral
 import materials as M
 
 ONLY = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
 
-
-def seg_dist(p, a, b):
-    ab = b - a
-    t = max(0.0, min(1.0, (p - a).dot(ab) / ab.length_squared))
-    return (a + ab * t - p).length
+# Flat-coloured parts, first keyword match wins. Mirrors Config.PartStyles in the game.
+FLAT = [("Eyes", M.IRIS, 5.0), ("Shine", (1.0, 1.0, 1.0), 3.0), ("Pupil", (0.01, 0.01, 0.03), 0),
+        ("EyeRim", M.NAVY, 0), ("Gold", M.GOLD, 0), ("Band", M.NAVY, 0), ("Emblem", (0.01, 0.01, 0.02), 0),
+        ("Glow", M.GLOW, 6.0),
+        ("Horns", M.BLUE, 0), ("Spines", M.BLUE, 0), ("Claw", M.GOLD, 0),
+        ("Teeth", M.IVORY, 0), ("Bones", M.WHITE, 0), ("Base", (0.08, 0.08, 0.16), 0)]
 
 
 def style_flat(name, ob):
-    if "Glow" in name:
-        M.flat(ob, M.EMBER, emission=6.0)
-    elif "Horns" in name or "Spines" in name or "Gold" in name:
-        M.flat(ob, M.GOLD, metallic=1.0, rough=0.25)
-    elif "Teeth" in name or "Claws" in name:
-        M.flat(ob, M.IVORY, rough=0.35)
-    else:
-        M.flat(ob, M.DARK, rough=0.6)
+    for key, color, emission in FLAT:
+        if key in name:
+            M.flat(ob, color, emission=emission)
+            return
+    M.flat(ob, M.WHITE)
 
 
+def stack(*cols):
+    return np.stack(cols, 1)
+
+
+def put(col, mask, color):
+    m = np.asarray(mask, dtype=np.float64)
+    return col + (np.asarray(color, dtype=np.float64)[None, :] - col) * m[:, None]
+
+
+# ============================================================ hand-painted markings (dense meshes)
+def paint_body(co, n):
+    x, y, z = co.T
+    nx, ny, nz = n.T
+    col = mix(M.WHITE, M.PALE, sstep(0.2, 1.0, -nz) * 0.7)
+    # gold plates down the throat, chest and belly
+    center = 1 - sstep(0.26, 0.4, np.abs(x))
+    front = np.clip(-nz * 0.85 - ny * 0.55, 0, 1)
+    plate = center * sstep(0.3, 0.55, front) * (y < 1.35) * (z > 0.55)
+    groove = np.sin((y * 0.75 - z * 0.95) * 9.0) < -0.7
+    col = put(col, plate, M.GOLD)
+    col = put(col, plate * groove, M.GOLD_DARK)
+    # blue swirls on shoulder, belly and haunch (both sides)
+    side = sstep(0.25, 0.5, np.abs(nx)) * (np.abs(x) > 0.3)
+    P = stack(y, z)
+    d = np.minimum.reduce([
+        polyline_dist(P, spiral((-0.72, 1.38), 0.03, 0.42, 1.55, phase=1.2)),
+        polyline_dist(P, spiral((1.0, 1.15), 0.03, 0.45, 1.6, phase=2.4, cw=True)),
+        polyline_dist(P, spiral((0.18, 1.52), 0.03, 0.28, 1.25, phase=0.3)),
+    ])
+    swirl = (1 - sstep(0.04, 0.06, d)) * side
+    top = sstep(0.4, 0.75, nz) * (np.abs(x) < 0.5) * (y > -1.7) * (y < 1.45)
+    chevrons = (np.sin((y + np.abs(x) * 1.1) * 6.5) > 0.8) * top
+    rings = (np.sin((y + np.abs(x) * 0.7) * 8.5) > 0.72) * (y > 1.75)
+    return put(col, np.clip(swirl + chevrons + rings, 0, 1), M.BLUE)
+
+
+def paint_head(co, n):
+    x, y, z = co.T
+    nx, ny, nz = n.T
+    col = mix(M.WHITE, M.PALE, sstep(0.2, 1.0, -nz) * 0.6)
+    e = (x / 0.4) ** 2 + ((y + 2.55) / 0.85) ** 2 + ((z - 2.72) / 0.2) ** 2
+    col = put(col, (e < 1.25) * (nz < 0.3), M.MAROON)                      # mouth
+    col = put(col, (e >= 1.25) * (e < 1.7) * (nz < 0.05), M.NAVY)          # lips
+    nose = (x / 0.2) ** 2 + ((y + 3.28) / 0.14) ** 2 + ((z - 3.0) / 0.14) ** 2 < 1
+    col = put(col, nose, M.NAVY)
+    side = sstep(0.2, 0.45, np.abs(nx)) * (np.abs(x) > 0.25)
+    P = stack(y, z)
+    d1 = polyline_dist(P, [(-2.55, 3.24), (-2.15, 3.38), (-1.75, 3.52), (-1.45, 3.6)])
+    d2 = polyline_dist(P, [(-2.3, 2.98), (-1.95, 2.9), (-1.6, 2.95)])
+    stripes = ((d1 < 0.06) | (d2 < 0.045)) * side
+    brow = (np.abs(x) * 1.2 + np.abs(y + 2.25) < 0.2) * (nz > 0.55)
+    return put(col, np.clip(stripes + brow, 0, 1), M.BLUE)
+
+
+def paint_jaw(co, n):
+    import dragon as D
+    th = -D.JAW_OPEN
+    c, s = math.cos(th), math.sin(th)
+    h = np.array(D.JAW_HINGE)
+    r = co - h
+    y = r[:, 1] * c - r[:, 2] * s + h[1]
+    z = r[:, 1] * s + r[:, 2] * c + h[2]
+    x = co[:, 0]
+    nz = n[:, 1] * s + n[:, 2] * c
+    col = mix(M.WHITE, M.PALE, sstep(0.2, 1.0, -nz) * 0.6)
+    e = (x / 0.3) ** 2 + ((y + 2.42) / 0.75) ** 2 + ((z - 2.66) / 0.16) ** 2
+    col = put(col, (e < 1.4) * (nz > 0.1), M.TONGUE)
+    col = put(col, (e >= 1.4) * (e < 2.3) * (nz > 0.1), M.NAVY)
+    return col
+
+
+def paint_membrane(co, n):
+    import dragon as D
+    p = co.copy()
+    p[:, 0] = np.abs(p[:, 0])
+    wr = np.array(D.WRIST)
+    d = polyline_dist(p, [tuple(D.SHOULDER), tuple(D.ELBOW), tuple(D.WRIST)])
+    col = mix(M.DEEP_BLUE, M.SKY, sstep(0.15, 2.3, d))
+    r = np.linalg.norm(p - wr, axis=1)
+    ang = np.arctan2(p[:, 2] - wr[2], p[:, 0] - wr[0])
+    arcs = (np.abs(np.sin(r * 6.0)) < 0.24) * (r > 0.55) * (r < 2.6) * (d > 0.2) * (np.sin(ang * 9) > -0.2)
+    fd = np.minimum.reduce([polyline_dist(p, [tuple(D.WRIST), tuple(t)]) for t in D.TIPS])
+    lines = (np.abs(fd - 0.17) < 0.045) * (d > 0.15)
+    col = put(col, np.clip(arcs + lines, 0, 1), M.GOLD)
+    return put(col, d < 0.1, M.WHITE)
+
+
+def paint_shell(crack_pts):
+    import egg as E
+    cp = np.array([tuple(p) for p in crack_pts])
+
+    def fn(co, n):
+        x, y, z = co.T
+        t = (z - E.BASE_Z) / E.H
+        col = mix((0.02, 0.02, 0.05), M.NAVY, sstep(0.0, 0.5, t))
+        ang = np.arctan2(y, x)
+        P = stack(ang * 1.1, z)
+        d = np.minimum.reduce([
+            polyline_dist(P, spiral((0.35, 1.45), 0.03, 0.5, 1.6, phase=0.8)),
+            polyline_dist(P, spiral((1.75, 2.25), 0.03, 0.45, 1.5, phase=2.0, cw=True)),
+            polyline_dist(P, spiral((-2.85, 1.55), 0.03, 0.5, 1.6, phase=3.0)),
+        ])
+        col = put(col, 1 - sstep(0.045, 0.065, d), M.BLUE)
+        h = np.modf(np.sin(co @ np.array([12.9898, 78.233, 37.719]) * 7.0) * 43758.5453)[0]
+        col = put(col, np.abs(h) > 0.996, (1.0, 0.95, 0.85))
+        dc = np.min(np.linalg.norm(co[:, None, :] - cp[None, :, :], axis=2), 1)
+        return put(col, (1 - sstep(0.03, 0.09, dc)) * 0.5, M.GOLD)
+    return fn
+
+
+# ============================================================ export helpers
 def frame_coords(parts):
-    """Creature frame used by the Roblox Rig: origin = bottom-centre of the bounds, right/up/forward axes,
-    everything divided by total height. Blender: forward -Y, up +Z, right -X (forward x up)."""
+    """Creature frame used by the Roblox Rig: origin = bottom-centre of the bounds; (right, up, forward) / height.
+    Blender: forward -Y, up +Z, right -X."""
     vs = [o.matrix_world @ v.co for o in parts.values() for v in o.data.vertices]
     lo = Vector((min(v.x for v in vs), min(v.y for v in vs), min(v.z for v in vs)))
     hi = Vector((max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
@@ -44,7 +154,7 @@ def frame_coords(parts):
 
     def conv(p):
         d = Vector(p) - origin
-        return (-d.x / height, d.z / height, -d.y / height)  # right, up, forward
+        return (-d.x / height, d.z / height, -d.y / height)
     return conv, height
 
 
@@ -57,9 +167,6 @@ def write_rig(stem, parts, pivots):
     for name, p in pivots.items():
         r, u, f = conv(p)
         lines.append(f"\t\t{name} = {{ {r:.4f}, {u:.4f}, {f:.4f} }},")
-    lines += ["\t},", "\tParts = {"]
-    for name in parts:
-        lines.append(f'\t\t"{name}",')
     lines += ["\t},", "}", ""]
     rig_dir = os.path.join(L.ROOT, "src", "shared", "Rigs")
     os.makedirs(rig_dir, exist_ok=True)
@@ -67,19 +174,18 @@ def write_rig(stem, parts, pivots):
         f.write("\n".join(lines))
 
 
-def export(parts, stem, meta):
+def export(objs, stem, rigged):
     for o in bpy.context.selected_objects:
         o.select_set(False)
-    for o in parts.values():
+    for o in objs:
         o.select_set(True)
-    fbx = os.path.join(L.OUT, stem + ".fbx")
-    bpy.ops.export_scene.fbx(filepath=fbx, use_selection=True, object_types={"MESH"}, path_mode="COPY",
-                             embed_textures=True, mesh_smooth_type="FACE", use_mesh_modifiers=True,
-                             apply_scale_options="FBX_SCALE_ALL", bake_anim=False)
-    with open(os.path.join(L.OUT, stem + ".json"), "w") as f:
-        json.dump(meta, f, indent=1)
+    bpy.ops.export_scene.fbx(filepath=os.path.join(L.OUT, stem + ".fbx"), use_selection=True,
+                             object_types={"MESH", "ARMATURE"} if rigged else {"MESH"},
+                             path_mode="COPY", embed_textures=True, mesh_smooth_type="FACE",
+                             use_mesh_modifiers=True, apply_scale_options="FBX_SCALE_ALL",
+                             add_leaf_bones=False, use_armature_deform_only=False, bake_anim=False)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(L.OUT, stem + ".blend"))
-    print("EXPORTED", fbx)
+    print("EXPORTED", stem)
 
 
 def report(label, parts):
@@ -92,104 +198,54 @@ def report(label, parts):
 
 def preview(parts, stem, views):
     import preview as P
-    sh = bpy.context.scene.display.shading
-    frames = P.preview(list(parts.values()), os.path.join(L.PREV, stem + ".png"), views, res=560)
-    if L.BAKE:  # show baked textures where they exist
-        sh.color_type = "TEXTURE"
-        frames = P.preview(list(parts.values()), os.path.join(L.PREV, stem + "_tex.png"), views, res=560,
-                           color_type="TEXTURE")
+    frames = P.preview(list(parts.values()), os.path.join(L.PREV, stem + ".png"), views, res=560,
+                       color_type="TEXTURE")
     print("PREVIEWS", frames)
+
+
+def paint_and_bake(parts, dense, painters, sizes):
+    for name, hi in dense.items():
+        paint_np(hi, painters[name])
+        if L.BAKE:
+            M.bake_paint(parts[name], hi, sizes.get(name, 1024), extrusion=0.08 if "Membrane" in name else 0.12)
+            print("BAKED", name)
+        else:
+            bpy.data.objects.remove(hi, do_unlink=True)
+            M.flat(parts[name], M.WHITE)
+    for name, ob in parts.items():
+        if name not in dense:
+            style_flat(name, ob)
 
 
 # ============================================================ dragon
 if ONLY in (None, "dragon"):
     L.reset()
     import dragon as D
-    parts = D.build_dragon()
-    eyes = parts["Head_Glow_Eyes"]
-    eye_pts = [Vector(c) for c in ((v.co) for v in eyes.data.vertices)]
-    eye_l = sum((p for p in eye_pts if p.x > 0.15), Vector()) / max(1, len([p for p in eye_pts if p.x > 0.15]))
-    eye_r = Vector((-eye_l.x, eye_l.y, eye_l.z))
-    core = Vector((0, -0.95, 1.82))
-
-    def body_mask(co, n):
-        front = smoothstep(0.2, 0.6, -n.y)
-        center = 1 - smoothstep(0.32, 0.55, abs(co.x))
-        zr = smoothstep(0.5, 0.75, co.z) * (1 - smoothstep(2.5, 2.85, co.z))
-        return front * center * zr, smoothstep(0.2, 0.9, n.z), 1 - smoothstep(0.12, 0.7, (co - core).length)
-
-    def head_mask(co, n):
-        d = min((co - eye_l).length, (co - eye_r).length)
-        return 0.0, smoothstep(0.2, 0.9, n.z), 0.8 * (1 - smoothstep(0.08, 0.42, d))
-
-    def jaw_mask(co, n):
-        under = smoothstep(0.3, 0.75, -n.z) * (1 - smoothstep(0.25, 0.45, abs(co.x)))
-        mouth = smoothstep(0.3, 0.8, n.z)
-        return under, 0.0, mouth
-
-    sh_, el, wr = D.SHOULDER, Vector((1.3, 0.6, 2.95)), Vector((2.15, 0.52, 3.62))
-
-    def membrane_mask(co, n):
-        p = Vector((abs(co.x), co.y, co.z))
-        d = min(seg_dist(p, sh_, el), seg_dist(p, el, wr))
-        return smoothstep(0.25, 2.1, d), 0.0, 0.0
-
-    paint(parts["Body_Body"], body_mask)
-    paint(parts["Head_Skull"], head_mask)
-    paint(parts["Jaw_Jaw"], jaw_mask)
-    for side in ("WingL", "WingR"):
-        paint(parts[side + "_Membrane"], membrane_mask)
-        paint(parts[side + "_Bones"], lambda co, n: (0.0, smoothstep(0.2, 0.9, n.z), 0.0))
-
-    textured = {"Body_Body": (M.scales, 1024), "Head_Skull": (lambda nm: M.scales(nm, belly=False, scale=20), 1024),
-                "Jaw_Jaw": (M.scales, 512), "WingL_Membrane": (M.membrane, 512), "WingR_Membrane": (M.membrane, 512),
-                "WingL_Bones": (lambda nm: M.scales(nm, belly=False, scale=30), 512),
-                "WingR_Bones": (lambda nm: M.scales(nm, belly=False, scale=30), 512)}
-    for name, ob in parts.items():
-        if L.BAKE and name in textured:
-            recipe, size = textured[name]
-            M.bake(ob, recipe, size)
-            print("BAKED", name)
-        else:
-            style_flat(name, ob)
+    parts, dense, arm = D.build_dragon()
+    paint_and_bake(parts, dense,
+                   {"Body_Body": paint_body, "Head_Skull": paint_head, "Jaw_Jaw": paint_jaw,
+                    "WingL_Membrane": paint_membrane, "WingR_Membrane": paint_membrane},
+                   {"Jaw_Jaw": 512, "WingL_Membrane": 512, "WingR_Membrane": 512})
+    D.skin_dragon(parts, arm)
     report("DRAGON", parts)
-
-    pivots = {"Head": D.NECK, "Jaw": D.jaw_hinge(), "WingL": D.SHOULDER,
-              "WingR": Vector((-D.SHOULDER.x, D.SHOULDER.y, D.SHOULDER.z)), "Halo": D.HALO_C,
-              "Core": Vector((0, -0.95, 1.82)), "Eyes": D.head_center() + Vector((0, -0.55, 0.15))}
-    write_rig("EclipseRequiemDragon", parts, pivots)
-    zs = [(o.matrix_world @ v.co).z for o in parts.values() for v in o.data.vertices]
-    meta = {"Facing": "-Y", "Up": "+Z", "Height": max(zs) - min(zs)}
-    export(parts, "EclipseRequiemDragon", meta)
+    print("BONES", len(arm.data.bones))
+    write_rig("EclipseRequiemDragon", parts, D.pivots())
+    export(list(parts.values()) + [arm], "EclipseRequiemDragon", rigged=True)
     if L.PREVIEW:
-        preview(parts, "dragon", [((-5.5, -9.5, 4.2), (0, -0.2, 2.3), 50), ((0, -11, 2.8), (0, 0, 2.3), 50),
-                                  ((10, 0.6, 3.0), (0, 0.2, 2.2), 50), ((5, 8, 5), (0, 0.4, 2.2), 50)])
+        preview(parts, "dragon", [((-7.5, -10.5, 5.0), (0, -0.3, 2.2), 45), ((0, -12, 3.0), (0, 0, 2.2), 45),
+                                  ((12, -1.0, 3.2), (0, 0, 2.0), 45), ((7, 9, 6), (0, 0.4, 2.2), 45)])
 
 # ============================================================ egg
 if ONLY in (None, "egg"):
     L.reset()
     import egg as E
-    parts, crack_pts = E.build_egg()
-
-    def shell_mask(co, n):
-        d = min((co - p).length for p in crack_pts)
-        return 0.5 * (1 - smoothstep(0.02, 0.1, d)), smoothstep(0.2, 0.9, n.z), 0.0
-
-    paint(parts["Egg_Shell"], shell_mask)
-    paint(parts["Egg_Base"], lambda co, n: (0.0, smoothstep(0.2, 0.9, n.z), 0.0))
-    for name, ob in parts.items():
-        if L.BAKE and name == "Egg_Shell":
-            M.bake(ob, M.egg_shell, 1024)
-        elif L.BAKE and name == "Egg_Base":
-            M.bake(ob, lambda nm: M.scales(nm, belly=False, scale=6), 512)
-        elif name == "Egg_Emblem":
-            M.flat(ob, (0.0, 0.0, 0.0), rough=0.2)
-        else:
-            style_flat(name, ob)
+    parts, dense, crack_pts = E.build_egg()
+    paint_and_bake(parts, dense, {"Egg_Shell": paint_shell(crack_pts)}, {"Egg_Shell": 1024})
     report("EGG", parts)
-    zs = [v.co.z for o in parts.values() for v in o.data.vertices]
-    write_rig("EclipseEgg", parts, {"Emblem": parts["Egg_Emblem"].location + Vector(sum((v.co for v in parts["Egg_Emblem"].data.vertices), Vector()) / len(parts["Egg_Emblem"].data.vertices)), "Top": Vector((0, 0, E.BASE_Z + E.H))})
-    export(parts, "EclipseEgg", {"Facing": "-Y", "Up": "+Z", "Height": max(zs) - min(zs)})
+    emblem = parts["Egg_Emblem"]
+    center = sum((v.co for v in emblem.data.vertices), Vector()) / len(emblem.data.vertices)
+    write_rig("EclipseEgg", parts, {"Emblem": center, "Top": Vector((0, 0, E.BASE_Z + E.H))})
+    export(list(parts.values()), "EclipseEgg", rigged=False)
     if L.PREVIEW:
         preview(parts, "egg", [((-2.6, -6.5, 3.2), (0, 0, 1.9), 50), ((0, -7.5, 2.0), (0, 0, 1.9), 50),
                                ((6.5, 2.0, 3.0), (0, 0, 1.9), 50), ((-3, 5.5, 4.5), (0, 0, 1.9), 50)])

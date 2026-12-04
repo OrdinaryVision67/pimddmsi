@@ -1,6 +1,6 @@
 --!strict
 -- Draws equipped pets for every player: the imported dragon floating behind the right shoulder,
--- wings beating slowly and its halo turning (Rig idle pose).
+-- wings beating, tail swishing and halo turning (Rig "Idle" clip from PetMotion.json).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,7 +12,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Assets = require(Shared:WaitForChild("Assets"))
 local Rig = require(Shared:WaitForChild("Rig"))
 
-type Follower = { model: Model, petId: string, rig: any, cf: CFrame? }
+type Follower = { model: Model, petId: string, rig: any, cf: CFrame?, t: number, warned: boolean? }
 
 local PetFollow = {}
 
@@ -54,7 +54,7 @@ local function refresh(player: Player)
 	light.Brightness = 1.2
 	light.Parent = model.PrimaryPart
 	model.Parent = folder
-	followers[player] = { model = model, petId = petId :: string, rig = Rig.new(model, pet.Model), cf = nil }
+	followers[player] = { model = model, petId = petId :: string, rig = Rig.new(model, pet.Model), cf = nil, t = math.random() * 10 }
 end
 
 local function watch(player: Player)
@@ -72,21 +72,28 @@ function PetFollow.start()
 	Players.PlayerRemoving:Connect(despawn)
 
 	RunService.RenderStepped:Connect(function(dt)
-		local t = os.clock()
 		for player, f in followers do
 			local character = player.Character
 			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if root then
-				local phase = t + (player.UserId % 7)
-				local target = root.CFrame * CFrame.new(3.4, -1.6 + math.sin(phase * 2.2) * 0.3, 3.2)
+				local target = root.CFrame * CFrame.new(4, -1.2, 4.5)
 				local current = f.cf or target
-				current = current:Lerp(target, 1 - math.exp(-dt * 7))
-				f.cf = current
-				local ok = pcall(function()
-					f.rig:pose(Rig.idle(phase), current)
+				local nextCF = current:Lerp(target, 1 - math.exp(-dt * 6))
+				local speed = (nextCF.Position - current.Position).Magnitude / math.max(dt, 1e-3)
+				f.cf = nextCF
+				-- Beat the wings faster and lean into the flight while following a moving player.
+				local effort = math.clamp(speed / 24, 0, 1)
+				f.t += dt * (1 + effort * 0.9)
+				local lean = CFrame.Angles(-0.22 * effort, 0, 0)
+				local ok, err = pcall(function()
+					f.rig:apply(Rig.sample("Idle", f.t), nextCF * lean, dt)
 				end)
 				if not ok then
-					f.model:PivotTo(current)
+					if not f.warned then
+						f.warned = true
+						warn("[EclipseEgg] pet animation failed:", err)
+					end
+					f.model:PivotTo(nextCF)
 				end
 			end
 		end

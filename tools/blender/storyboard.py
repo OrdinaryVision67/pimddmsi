@@ -4,6 +4,7 @@ Usage: blender -b --python tools/blender/storyboard.py -- <repo_root> [samples] 
 Output: assets/storyboard/NN_<beat>.png and assets/storyboard/storyboard.png (contact sheet).
 """
 import math, os, sys, subprocess
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 from mathutils import Vector
 
@@ -160,6 +161,18 @@ def open_model(stem):
     bpy.ops.wm.open_mainfile(filepath=os.path.join(MODELS, stem + ".blend"))
 
 
+def roar_pose(t=0.35):
+    """Poses the rig mid-roar with the game's own motion data (PetMotion.json)."""
+    import motion as MO
+    arm = bpy.data.objects.get("EclipseRig")
+    if not arm:
+        return
+    mo = MO.load(ROOT)
+    height = max((o.matrix_world @ v.co).z for o in bpy.context.scene.objects if o.type == "MESH"
+                 for v in o.data.vertices)
+    MO.apply(arm, MO.blend(MO.sample(mo, "Idle", t), MO.sample(mo, "Roar", t), 1.0), height)
+
+
 # --------------------------------------------------------------- beats
 # 01 egg + odds counter (dusk, cracks hot)
 open_model("EclipseEgg")
@@ -182,7 +195,7 @@ open_model("EclipseRequiemDragon")
 sc, cam, t = base_scene((0.035, 0.004, 0.006), 1.0)
 silhouette(keep_glow=("Eyes",))
 set_glow(30)
-cam.location, t.location, cam.data.lens = (0, -9.5, 3.4), (0, 0, 3.2), 55
+cam.location, t.location, cam.data.lens = (0, -8.2, 3.5), (0, -2.4, 3.15), 62
 render("04_eyes")
 
 # 05 silhouette against the eclipse
@@ -208,12 +221,13 @@ sc.render.use_freestyle = False
 open_model("EclipseRequiemDragon")
 sc, cam, t = base_scene((0.06, 0.02, 0.03), 1.0)
 set_glow(9)
+roar_pose()
 eclipse_sun(Vector((0, 12, 4.6)), 4.6, corona_strength=20)
 god_rays(Vector((0, 11.8, 4.6)), n=22, color=(1.0, 0.5, 0.15), strength=0.45)
 light("AREA", (-4, -7, 6), 2200, (1.0, 0.86, 0.7), 6, t)
 light("AREA", (5, 3, 5), 3000, (1.0, 0.45, 0.1), 4, t)
 light("AREA", (6, -4, 1.5), 600, (0.55, 0.3, 1.0), 4, t)
-cam.location, t.location, cam.data.lens = (0, -14.5, 2.6), (0, 0, 1.25), 32
+cam.location, t.location, cam.data.lens = (0, -13.0, 1.4), (0, 0, 1.55), 34
 render("08_reveal")
 
 # Compose text overlays + contact sheet with Pillow (outside Blender's Python).

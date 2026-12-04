@@ -139,17 +139,40 @@ local function setTransparency(parts: { BasePart }, t: number)
 	end
 end
 
--- Moves non-glow parts under a sub-model so a Highlight can paint the body without hiding the eyes.
-local function splitBody(model: Model): Model
-	local body = Instance.new("Model")
-	body.Name = "BodyParts"
+-- Paints every non-glow part flat black (silhouette) and back. Parts stay in place: reparenting
+-- skinned MeshParts away from their Bones would break the skinning.
+type Saved = { part: BasePart, color: Color3, material: Enum.Material, texture: string?, sa: SurfaceAppearance? }
+local function silhouette(model: Model): () -> ()
+	local saved: { Saved } = {}
 	for _, d in model:GetDescendants() do
 		if d:IsA("BasePart") and d ~= model.PrimaryPart and not d:GetAttribute("EclipseGlow") then
-			d.Parent = body
+			local s: Saved = { part = d, color = d.Color, material = d.Material }
+			if d:IsA("MeshPart") then
+				s.texture = d.TextureID
+				d.TextureID = ""
+			end
+			local sa = d:FindFirstChildOfClass("SurfaceAppearance")
+			if sa then
+				s.sa = sa
+				sa.Parent = nil
+			end
+			d.Color = Color3.new(0, 0, 0)
+			d.Material = Enum.Material.SmoothPlastic
+			table.insert(saved, s)
 		end
 	end
-	body.Parent = model
-	return body
+	return function()
+		for _, s in saved do
+			s.part.Color = s.color
+			s.part.Material = s.material
+			if s.texture and s.part:IsA("MeshPart") then
+				s.part.TextureID = s.texture
+			end
+			if s.sa then
+				s.sa.Parent = s.part
+			end
+		end
+	end
 end
 
 ---------------------------------------------------------------------------------------------- module
@@ -265,31 +288,32 @@ function HatchCinematic.play(result: HatchResult, stand: Stand)
 	dragon:PivotTo(STAGE)
 	dragon.Parent = stage
 	local rig = Rig.new(dragon, pet.Model)
-	local bodyModel = splitBody(dragon)
+	rig:apply(Rig.sample("Idle", 0), STAGE, 0)
+	local restoreColours = silhouette(dragon)
 	local eyes = glowParts(dragon, "Eyes")
+	local eyeColours: { [BasePart]: Color3 } = {}
+	for _, e in eyes do
+		eyeColours[e] = e.Color
+	end
 	local otherGlow = {}
 	for _, p in glowParts(dragon) do
 		if not table.find(eyes, p) then
 			table.insert(otherGlow, p)
 		end
 	end
-	local bodyParts: { BasePart } = {}
-	for _, d in bodyModel:GetDescendants() do
-		if d:IsA("BasePart") then
-			table.insert(bodyParts, d)
-		end
-	end
 	setTransparency(eyes, 1)
 	setTransparency(otherGlow, 1)
+	-- Outline only (no fill), so the glowing eyes stay visible on the black silhouette.
 	local highlight = new("Highlight", {
-		Adornee = bodyModel,
+		Adornee = dragon,
 		DepthMode = Enum.HighlightDepthMode.Occluded,
-		FillColor = BLACK,
-		FillTransparency = 0,
+		FillTransparency = 1,
 		OutlineColor = rarity.Outline,
 		OutlineTransparency = 1,
-		Parent = bodyModel,
+		Parent = dragon,
 	})
+	local eyesTarget = rig:point("Eyes")
+	local forwardDir = STAGE.LookVector
 
 	-- eclipse: black sun + burning corona + soft glow + god rays, behind the dragon
 	local sunCF = STAGE * CFrame.new(0, petH * 0.62, petH * 2.4)
@@ -664,6 +688,7 @@ function HatchCinematic.play(result: HatchResult, stand: Stand)
 	end)
 	at(T.Burst, function()
 		highlight.Enabled = false
+		restoreColours()
 		setTransparency(otherGlow, 0)
 		suction.Rate = 0
 		for _, l in speedLines do
@@ -756,8 +781,8 @@ function HatchCinematic.play(result: HatchResult, stand: Stand)
 			fov = lerp(savedFov, 55, swoop) - push * 6
 		else
 			-- realm: start tight on the eyes, pull back for the silhouette, slam in on the reveal
-			local eyesCF = CFrame.lookAt(STAGE.Position + Vector3.new(0, petH * 0.62, -petH * 1.25), STAGE.Position + Vector3.new(0, petH * 0.6, 0))
-			local wideCF = CFrame.lookAt(STAGE.Position + Vector3.new(0, petH * 0.42, -petH * 2.35), STAGE.Position + Vector3.new(0, petH * 0.3, 0))
+			local eyesCF = CFrame.lookAt(eyesTarget + forwardDir * petH * 0.75 + Vector3.new(0, petH * 0.04, 0), eyesTarget)
+			local wideCF = CFrame.lookAt(STAGE.Position + forwardDir * petH * 2.5 + Vector3.new(0, petH * 0.45, 0), STAGE.Position + Vector3.new(0, petH * 0.48, 0))
 			local pull = easeInOut(span(t, T.Silhouette - 0.3, T.Silhouette + 0.9))
 			local drift = span(t, T.Eyes, T.Silhouette) * petH * 0.12
 			cf = (eyesCF * CFrame.new(0, 0, -drift)):Lerp(wideCF, pull)
@@ -882,20 +907,17 @@ function HatchCinematic.play(result: HatchResult, stand: Stand)
 			highlight.OutlineTransparency = 1 - span(t, T.Outline, T.Outline + 0.45)
 		end
 		-- creature motion: still in the dark, tremble before the burst, roar, then menacing idle
-		local pose
-		local idle = Rig.idle(t)
+		local idle = Rig.sample("Idle", t)
+		local pose = idle
 		if os.clock() >= roarAt then
 			local rt = os.clock() - roarAt
-			local k = easeOut(clamp01(rt / 0.25)) * (1 - easeInOut(span(rt, 1.5, 2.4)) * 0.75)
-			pose = Rig.blend(idle, Rig.roar(t, 1), k)
-		else
-			pose = idle
-			if t >= T.Outline then
-				local tremble = span(t, T.Outline, T.Burst) * 0.02
-				pose.Body = (pose.Body or CFrame.identity) * CFrame.new((math.random() - 0.5) * tremble, 0, 0)
-			end
+			local k = easeOut(clamp01(rt / 0.25)) * (1 - easeInOut(span(rt, 1.6, 2.6)) * 0.8)
+			pose = Rig.blend(idle, Rig.sample("Roar", t), k)
+		elseif t >= T.Outline then
+			local tremble = span(t, T.Outline, T.Burst) * 0.006
+			pose.Body[1] += (math.random() - 0.5) * tremble
 		end
-		rig:pose(pose, STAGE)
+		rig:apply(pose, STAGE, dt)
 		-- shockwaves
 		local now = os.clock()
 		for i = #shockwaves, 1, -1 do
@@ -913,7 +935,7 @@ function HatchCinematic.play(result: HatchResult, stand: Stand)
 			cc.Brightness = 0.3 * math.exp(-(t - T.Burst) * 4)
 			cc.TintColor = Color3.fromRGB(255, 238, 218)
 			for _, e in eyes do
-				e.Color = rarity.Glow:Lerp(WHITE, 0.35 + 0.35 * math.sin(t * 6))
+				e.Color = (eyeColours[e] or WHITE):Lerp(WHITE, 0.25 + 0.3 * math.sin(t * 6))
 			end
 		end
 	end

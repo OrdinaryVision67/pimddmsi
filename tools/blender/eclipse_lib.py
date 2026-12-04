@@ -1,16 +1,12 @@
-"""Eclipse Requiem Dragon + Eclipse Egg: real Blender models for Roblox.
+"""Shared Blender helpers for the Eclipse models.
 
-Run:  blender -b --python tools/blender/eclipse_models.py -- <repo_root> [--preview] [--no-bake]
-Output (assets/models/):
-  EclipseRequiemDragon.blend / .fbx   EclipseEgg.blend / .fbx   textures/*.png
-  previews/*.png (Workbench shape previews when --preview)
-
-Conventions: Z up, creature faces -Y, 1 unit = 1 stud at import scale 1.
-Part names are "<Group>_<Part>". Code animates by group (Head, Jaw, WingL, WingR, Halo, Body)
-and turns any part with "Glow" in its name into Neon.
+Style target: current Roblox "huge pet" models - chunky low-poly facets (flat shading) with a
+hand-painted flat-colour texture. Shapes are blocked out with metaballs, remeshed, then
+decimated to a faceted low-poly mesh; markings are painted on the dense copy and baked down.
 """
 import bpy, bmesh, math, os, sys
-from mathutils import Vector, Quaternion, Matrix
+import numpy as np
+from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["."]
@@ -29,12 +25,8 @@ def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def scene():
-    return bpy.context.scene
-
-
 def link(ob):
-    scene().collection.objects.link(ob)
+    bpy.context.scene.collection.objects.link(ob)
     return ob
 
 
@@ -56,6 +48,12 @@ def apply_xform(ob):
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
 
+def facet(ob):
+    activate(ob)
+    bpy.ops.object.shade_flat()
+    return ob
+
+
 def join(name, obs):
     obs = [o for o in obs if o]
     activate(obs[0])
@@ -68,76 +66,12 @@ def join(name, obs):
     return ob
 
 
-def smooth_shade(ob, angle=None):
-    activate(ob)
-    if angle is None:
-        bpy.ops.object.shade_smooth()
-    else:
-        bpy.ops.object.shade_smooth_by_angle(angle=math.radians(angle))
-
-
 def tris(ob):
     return sum(len(p.vertices) - 2 for p in ob.data.polygons)
 
 
-def quat_from_x(direction):
-    return Vector((1, 0, 0)).rotation_difference(Vector(direction).normalized())
-
-
-# ============================================================ metaballs -> clean mesh
-class MB:
-    """Collects metaball elements; build() converts to a remeshed, decimated mesh."""
-
-    def __init__(self, name, threshold=0.6, rscale=1.0):
-        self.data = bpy.data.metaballs.new("MB_" + name)
-        self.data.threshold = threshold
-        self.data.resolution = 0.05
-        self.data.render_resolution = 0.05
-        self.ob = link(bpy.data.objects.new("MB_" + name, self.data))
-        self.name = name
-        # Visible radius of a metaball is ~0.67 x its influence radius at threshold 0.6.
-        self.k = rscale
-
-    def ball(self, co, r, stiff=2.0, neg=False):
-        e = self.data.elements.new(type="BALL")
-        e.co, e.radius, e.stiffness, e.use_negative = co, r * self.k, stiff, neg
-        return e
-
-    def ellipsoid(self, co, r, size, rot=None, stiff=2.0, neg=False):
-        e = self.data.elements.new(type="ELLIPSOID")
-        e.co, e.radius, e.stiffness, e.use_negative = co, r * self.k, stiff, neg
-        e.size_x, e.size_y, e.size_z = size
-        if rot is not None:
-            e.rotation = rot
-        return e
-
-    def capsule(self, p0, p1, r, stiff=2.0):
-        p0, p1 = Vector(p0), Vector(p1)
-        e = self.data.elements.new(type="CAPSULE")
-        e.co = (p0 + p1) / 2
-        e.radius, e.stiffness = r * self.k, stiff
-        e.size_x = (p1 - p0).length / 2
-        e.rotation = quat_from_x(p1 - p0)
-        return e
-
-    def chain(self, pts, radii, stiff=2.0):
-        for i in range(len(pts) - 1):
-            self.capsule(pts[i], pts[i + 1], (radii[i] + radii[i + 1]) / 2, stiff)
-            self.ball(pts[i + 1], radii[i + 1] * 1.05, stiff)
-
-    def build(self, voxel=0.03, target_tris=6000, smooth=6):
-        activate(self.ob)
-        bpy.ops.object.convert(target="MESH")
-        ob = bpy.context.active_object
-        ob.name = self.name
-        rm = ob.modifiers.new("Remesh", "REMESH")
-        rm.mode, rm.voxel_size, rm.use_smooth_shade = "VOXEL", voxel, True
-        cs = ob.modifiers.new("Smooth", "CORRECTIVE_SMOOTH")
-        cs.iterations, cs.smooth_type, cs.use_only_smooth = smooth, "LENGTH_WEIGHTED", True
-        apply_mods(ob)
-        decimate_to(ob, target_tris)
-        smooth_shade(ob)
-        return ob
+def quat_from(axis, direction):
+    return Vector(axis).rotation_difference(Vector(direction).normalized())
 
 
 def decimate_to(ob, target):
@@ -149,9 +83,66 @@ def decimate_to(ob, target):
         apply_mods(ob)
 
 
-# ============================================================ tubes, spikes, sheets
-def tube(name, pts, radii, subdiv=2, flat=1.0):
-    """Skin-modifier tube through points; flat<1 squashes it sideways (blade-like)."""
+def duplicate(ob, name):
+    cp = ob.copy()
+    cp.data = ob.data.copy()
+    cp.name = name
+    return link(cp)
+
+
+# ============================================================ metaballs -> faceted mesh (+ dense copy)
+class MB:
+    def __init__(self, name, rscale=1.35, threshold=0.6):
+        self.data = bpy.data.metaballs.new("MB_" + name)
+        self.data.threshold = threshold
+        self.data.resolution = self.data.render_resolution = 0.05
+        self.ob = link(bpy.data.objects.new("MB_" + name, self.data))
+        self.name = name
+        self.k = rscale  # visible radius is ~0.7 x influence radius at threshold 0.6
+
+    def ball(self, co, r, stiff=2.0, neg=False):
+        e = self.data.elements.new(type="BALL")
+        e.co, e.radius, e.stiffness, e.use_negative = co, r * self.k, stiff, neg
+
+    def ellipsoid(self, co, r, size, rot=None, stiff=2.0, neg=False):
+        e = self.data.elements.new(type="ELLIPSOID")
+        e.co, e.radius, e.stiffness, e.use_negative = co, r * self.k, stiff, neg
+        e.size_x, e.size_y, e.size_z = size
+        if rot is not None:
+            e.rotation = rot
+
+    def capsule(self, p0, p1, r, stiff=2.0):
+        p0, p1 = Vector(p0), Vector(p1)
+        e = self.data.elements.new(type="CAPSULE")
+        e.co = (p0 + p1) / 2
+        e.radius, e.stiffness = r * self.k, stiff
+        e.size_x = (p1 - p0).length / 2
+        e.rotation = quat_from((1, 0, 0), p1 - p0)
+
+    def chain(self, pts, radii):
+        for i in range(len(pts) - 1):
+            self.capsule(pts[i], pts[i + 1], (radii[i] + radii[i + 1]) / 2)
+            self.ball(pts[i + 1], radii[i + 1] * 1.05)
+
+    def build(self, target_tris, voxel=0.024, smooth=6, hi=True):
+        """Returns (low faceted mesh, dense smooth copy for painting) - or just low."""
+        activate(self.ob)
+        bpy.ops.object.convert(target="MESH")
+        ob = bpy.context.active_object
+        ob.name = self.name
+        rm = ob.modifiers.new("Remesh", "REMESH")
+        rm.mode, rm.voxel_size = "VOXEL", voxel
+        cs = ob.modifiers.new("Smooth", "CORRECTIVE_SMOOTH")
+        cs.iterations, cs.smooth_type, cs.use_only_smooth = smooth, "LENGTH_WEIGHTED", True
+        apply_mods(ob)
+        dense = duplicate(ob, self.name + "_HI") if hi else None
+        decimate_to(ob, target_tris)
+        facet(ob)
+        return (ob, dense) if hi else ob
+
+
+# ============================================================ tubes, spikes, sheets, decals
+def tube(name, pts, radii, subdiv=1, flat=1.0):
     me = bpy.data.meshes.new(name)
     me.from_pydata([tuple(p) for p in pts], [(i, i + 1) for i in range(len(pts) - 1)], [])
     ob = link(bpy.data.objects.new(name, me))
@@ -161,15 +152,14 @@ def tube(name, pts, radii, subdiv=2, flat=1.0):
     for i, r in enumerate(radii):
         sv[i].radius = (r, r * flat)
     sv[0].use_root = True
-    sd = ob.modifiers.new("Sub", "SUBSURF")
-    sd.levels = sd.render_levels = subdiv
+    if subdiv > 0:
+        sd = ob.modifiers.new("Sub", "SUBSURF")
+        sd.levels = sd.render_levels = subdiv
     apply_mods(ob)
-    smooth_shade(ob)
-    return ob
+    return facet(ob)
 
 
-def curved_spike(name, base, direction, length, r, curl=(0, 0, 0), flat=1.0, segs=4):
-    """A tapered, optionally curling spike/claw/horn from base along direction."""
+def curved_spike(name, base, direction, length, r, curl=(0, 0, 0), flat=1.0, segs=3):
     d = Vector(direction).normalized()
     c = Vector(curl)
     pts, radii = [], []
@@ -177,11 +167,24 @@ def curved_spike(name, base, direction, length, r, curl=(0, 0, 0), flat=1.0, seg
         t = i / segs
         pts.append(Vector(base) + d * length * t + c * (t * t) * length)
         radii.append(max(0.004, r * (1 - t) ** 0.9))
-    return tube(name, pts, radii, subdiv=2, flat=flat)
+    return tube(name, pts, radii, subdiv=1, flat=flat)
 
 
-def sheet(name, outline, thickness=0.03, subdiv=2, cup=None):
-    """Filled polygon -> triangulated, subdivided, optionally cupped, solidified."""
+def spike3(name, base, direction, length, radius, squash=1.0):
+    """Three-sided faceted spike (teeth, crystal spines)."""
+    d = Vector(direction).normalized()
+    bpy.ops.mesh.primitive_cone_add(vertices=3, radius1=radius, radius2=0, depth=length,
+                                    location=Vector(base) + d * length / 2)
+    ob = bpy.context.active_object
+    ob.name = name
+    ob.scale = (1, squash, 1)
+    ob.rotation_mode = "QUATERNION"
+    ob.rotation_quaternion = quat_from((0, 0, 1), d)
+    apply_xform(ob)
+    return facet(ob)
+
+
+def _fill(name, outline, subdiv, cup=None):
     me = bpy.data.meshes.new(name)
     me.from_pydata([tuple(p) for p in outline], [], [list(range(len(outline)))])
     ob = link(bpy.data.objects.new(name, me))
@@ -196,18 +199,39 @@ def sheet(name, outline, thickness=0.03, subdiv=2, cup=None):
             v.co += cup(v.co)
     bm.to_mesh(me)
     bm.free()
-    so = ob.modifiers.new("Solid", "SOLIDIFY")
-    so.thickness, so.offset = thickness, 0
-    apply_mods(ob)
-    smooth_shade(ob, 50)
     return ob
 
 
+def sheet(name, outline, thickness=0.03, subdiv=1, cup=None):
+    ob = _fill(name, outline, subdiv, cup)
+    so = ob.modifiers.new("Solid", "SOLIDIFY")
+    so.thickness, so.offset = thickness, 0
+    apply_mods(ob)
+    return facet(ob)
+
+
+def decal(name, outline2d, center, normal, axis_u, target, offset, thickness=0.012, subdiv=2):
+    """Flat painted-on shape (eye parts) shrink-wrapped onto `target`'s surface."""
+    n = Vector(normal).normalized()
+    u = Vector(axis_u).normalized()
+    v = n.cross(u).normalized()
+    pts = [Vector(center) + u * a + v * b for a, b in outline2d]
+    if (pts[1] - pts[0]).cross(pts[2] - pts[0]).dot(n) < 0:
+        pts.reverse()
+    ob = _fill(name, pts, subdiv)
+    sw = ob.modifiers.new("Wrap", "SHRINKWRAP")
+    sw.target = target
+    sw.wrap_method = "NEAREST_SURFACEPOINT"
+    sw.wrap_mode = "OUTSIDE_SURFACE"
+    sw.offset = offset
+    so = ob.modifiers.new("Solid", "SOLIDIFY")
+    so.thickness, so.offset = thickness, 1
+    apply_mods(ob)
+    return facet(ob)
+
+
 def mirror_copy(ob, name):
-    cp = ob.copy()
-    cp.data = ob.data.copy()
-    cp.name = name
-    link(cp)
+    cp = duplicate(ob, name)
     cp.scale.x = -1
     apply_xform(cp)
     activate(cp)
@@ -219,49 +243,86 @@ def mirror_copy(ob, name):
 
 
 def surface_point(ob, origin, direction, offset=0.0):
-    """Raycast onto ob (world == object space after apply) to seat details on the skin."""
     bvh = BVHTree.FromObject(ob, bpy.context.evaluated_depsgraph_get())
     hit, normal, _, _ = bvh.ray_cast(Vector(origin), Vector(direction).normalized())
     if hit is None:
-        return Vector(origin), Vector(direction).normalized() * -1
+        return Vector(origin), -Vector(direction).normalized()
     return hit + normal * offset, normal
 
 
-def uv_sphere(name, co, r, scale=(1, 1, 1), rot=(0, 0, 0), seg=24, rings=16):
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=rings, radius=r, location=co, rotation=rot)
+def ico(name, co, r, scale=(1, 1, 1), subdiv=1, rot=(0, 0, 0)):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=subdiv, radius=r, location=co, rotation=rot)
     ob = bpy.context.active_object
     ob.name = name
     ob.scale = scale
     apply_xform(ob)
-    smooth_shade(ob)
-    return ob
+    return facet(ob)
 
 
-def torus(name, co, R, r, rot=(0, 0, 0), maj=64, mnr=10):
+def torus(name, co, R, r, rot=(0, 0, 0), maj=32, mnr=6):
     bpy.ops.mesh.primitive_torus_add(major_radius=R, minor_radius=r, major_segments=maj, minor_segments=mnr,
                                      location=co, rotation=rot)
     ob = bpy.context.active_object
     ob.name = name
     apply_xform(ob)
-    smooth_shade(ob)
-    return ob
+    return facet(ob)
 
 
-# ============================================================ colour masks (vertex colours)
-def paint(ob, fn, attr="Mask"):
-    """fn(co, normal) -> (r, g, b). Stored per corner; drives the baked texture."""
+# ============================================================ numpy painting
+def vertex_arrays(ob):
+    me = ob.data
+    n = len(me.vertices)
+    co = np.empty(n * 3, dtype=np.float64)
+    me.vertices.foreach_get("co", co)
+    nm = np.empty(n * 3, dtype=np.float64)
+    try:
+        me.vertex_normals.foreach_get("vector", nm)
+    except AttributeError:
+        me.vertices.foreach_get("normal", nm)
+    return co.reshape(n, 3), nm.reshape(n, 3)
+
+
+def paint_np(ob, fn, attr="Paint"):
+    co, nm = vertex_arrays(ob)
+    rgb = np.clip(fn(co, nm), 0, 1)
     me = ob.data
     if attr in me.color_attributes:
         me.color_attributes.remove(me.color_attributes[attr])
-    ca = me.color_attributes.new(attr, "FLOAT_COLOR", "CORNER")
-    for poly in me.polygons:
-        for li in poly.loop_indices:
-            v = me.vertices[me.loops[li].vertex_index]
-            r, g, b = fn(v.co, v.normal)
-            ca.data[li].color = (r, g, b, 1)
+    ca = me.color_attributes.new(attr, "FLOAT_COLOR", "POINT")
+    rgba = np.concatenate([rgb, np.ones((len(rgb), 1))], 1).astype(np.float32)
+    ca.data.foreach_set("color", rgba.ravel())
     return ob
 
 
-def smoothstep(e0, e1, x):
-    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+def sstep(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0, 1)
     return t * t * (3 - 2 * t)
+
+
+def mix(a, b, t):
+    a = np.broadcast_to(np.asarray(a, dtype=np.float64), (len(t), 3))
+    b = np.broadcast_to(np.asarray(b, dtype=np.float64), (len(t), 3))
+    return a + (b - a) * np.asarray(t)[:, None]
+
+
+def polyline_dist(P, pts, chunk=20000):
+    """Min distance from points P (N,k) to a polyline pts (M,k)."""
+    pts = np.asarray(pts, dtype=np.float64)
+    A, B = pts[:-1], pts[1:]
+    AB = B - A
+    L2 = np.maximum((AB * AB).sum(1), 1e-12)
+    out = np.empty(len(P))
+    for s in range(0, len(P), chunk):
+        p = P[s:s + chunk, None, :]
+        AP = p - A[None]
+        t = np.clip((AP * AB[None]).sum(2) / L2[None], 0, 1)
+        d = AP - t[..., None] * AB[None]
+        out[s:s + chunk] = np.sqrt((d * d).sum(2)).min(1)
+    return out
+
+
+def spiral(c, r0, r1, turns, phase=0.0, n=90, cw=False):
+    th = np.linspace(0, turns * 2 * math.pi, n)
+    r = r0 + (r1 - r0) * th / th[-1]
+    sgn = -1 if cw else 1
+    return np.stack([c[0] + r * np.cos(sgn * th + phase), c[1] + r * np.sin(sgn * th + phase)], 1)
