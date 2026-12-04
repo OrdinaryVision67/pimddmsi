@@ -1,0 +1,24 @@
+{
+  "name": "EclipseEgg",
+  "servePort": 34872,
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "EclipseEgg": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerScriptService": {
+      "EclipseEggServer": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "EclipseEggClient": {
+          "$path": "src/client"
+        }
+      }
+    }
+  }
+}
