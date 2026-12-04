@@ -1,4 +1,4 @@
 return {
 	Name = "Eclipse Requiem Egg",
-	Version = "0.1.0",
+	Version = "0.2.0",
 }

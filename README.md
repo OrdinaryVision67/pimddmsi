@@ -1,6 +1,6 @@
 # Eclipse Requiem Egg
 
-A Roblox pet egg (Eclipse Egg) that hatches the **Eclipse Requiem Dragon**, with a jackpot-style hatch cinematic. Code is synced into Studio with [Rojo](https://rojo.space).
+A Roblox pet egg (Eclipse Egg) that hatches the **Eclipse Requiem Dragon**, with a jackpot-style "Requiem" hatch cinematic. The models are made in Blender and imported into Studio; the code is synced with [Rojo](https://rojo.space).
 
 ## Connect Roblox Studio with Rojo
 
@@ -67,23 +67,51 @@ To get later updates, run `git pull` while `rojo serve` is running and Studio up
 
 Rojo only touches these three folders. Everything else in your place (maps, other scripts) is left alone. Edits you make *inside* these folders in Studio get overwritten by the files, so change the files instead.
 
+## The models (made in Blender)
+
+`assets/models/` holds real models you import into Studio:
+
+| File | What it is |
+| --- | --- |
+| `EclipseRequiemDragon.fbx` | The pet: 19 named parts, about 35k triangles, with baked textures embedded (scales, gold belly plates, ember wings) |
+| `EclipseEgg.fbx` | The egg: shell, gold filigree, black-sun emblem, glowing fractures, talon cradle, about 16k triangles |
+| `*.blend` | The Blender source files. Open them, tweak them, re-export |
+| `textures/` | The baked colour and normal maps (already embedded in the FBX files) |
+| `renders/` | Lit preview renders |
+
+`assets/storyboard/storyboard.png` is the beat-by-beat design of the hatch, rendered with these models.
+
+### Import them into Studio (once)
+
+1. **Avatar tab → Import 3D**, or **File → Import 3D**. Select `assets/models/EclipseRequiemDragon.fbx`.
+2. In the import window, keep the defaults. Check that **Rig Type** is **No Rig**, then click **Import**. A Model named `EclipseRequiemDragon` appears in Workspace.
+3. Do the same for `assets/models/EclipseEgg.fbx`.
+4. **Optional:** drag both Models into a Folder named `EclipseEggAssets` in **ReplicatedStorage**. If you leave them in Workspace, the game moves them there automatically when you press Play.
+
+Don't rename the parts inside the models. The game finds them by name (`Head_Skull`, `Jaw_Jaw`, `WingL_Membrane`, `Halo_Glow_Ring`...). It colours them from `Config.PartStyles`: gold parts become Foil, `Glow` parts become Neon, and textured parts keep their imported textures. It animates the head, jaw, wings and halo from the joint positions in `src/shared/Rigs/`.
+
+Until the models are imported, Output prints a warning and the stand shows a placeholder.
+
 ## Try the hatch in Studio
 
-1. **Allow mesh APIs:** in **Game Settings → Security**, turn on **Allow Mesh / Image APIs**. The egg and dragon meshes are built at runtime with EditableMesh, so you don't import any meshes. If this setting is off, Output warns and shows placeholder shapes.
-2. **Hatch sound (recommended):** import `assets/audio/HatchRequiem.ogg` with **Asset Manager → Import**. Copy its id into `Config.Sounds.HatchTrack` in `src/shared/Config.luau` (for example `"rbxassetid://123"`). Until you do, a few public library sounds are played on the same beats.
-3. **Play:** an Eclipse Egg stand appears 18 studs in front of your SpawnLocation. To place it yourself, add a Part named `EclipseEggStand` to Workspace. Hold **E** at the egg; Studio gives you 1,000,000 test Coins and never saves them.
+1. **Import the models** as described above.
+2. **Hatch sound (recommended):** import `assets/audio/HatchRequiem.ogg` with **Asset Manager → Import**. Copy its id into `Config.Sounds.HatchTrack` in `src/shared/Config.luau` (for example `"rbxassetid://123"`). Until you do, a few public library sounds play on the same beats.
+3. **Play:** an Eclipse Egg stand appears 18 studs in front of your SpawnLocation. To place it yourself, add a Part named `EclipseEggStand` to Workspace. Hold **E** at the egg. Studio gives you 1,000,000 test Coins and never saves them.
+
+If anything in the hatch fails, Output shows a line starting with `[EclipseEgg] hatch ... failed:`. Send that line over.
 
 ### How it fits together
 
 | File | What it does |
 | --- | --- |
-| `src/shared/Config.luau` | Price, pet pool and weights, colours and materials, sounds, starting coins |
+| `src/shared/Config.luau` | Price, pet pool and weights, part colours and materials, sounds, starting coins |
 | `src/shared/HatchTimeline.json` | Beat times of the hatch. The cinematic and the audio mix both read this file |
-| `src/shared/Meshes/*.luau` | Mesh data generated from Blender. Don't edit it by hand |
-| `src/shared/MeshBuilder.luau` | Turns mesh data into Models on each client (EditableMesh) |
+| `src/shared/Assets.luau` | Finds the imported models, orients and sizes them, applies the part styles |
+| `src/shared/Rig.luau` + `Rigs/` | Poses the dragon's head, jaw, wings and halo (idle, roar) from the Blender joint data |
 | `src/server/Main.server.luau` | Egg stand, purchase checks, weighted roll, equips the pet after the reveal |
 | `src/server/PlayerData.luau` | Coins leaderstat, owned pets, DataStore saving (live servers only) |
-| `src/client/HatchCinematic.luau` | The Requiem hatch: VFX, camera, lighting, GUI |
+| `src/client/HatchCinematic.luau` | The Requiem hatch: camera, VFX, lighting, UI |
+| `src/client/UiText.luau` | Outlined UI text (the outline sits behind the letters, never over them) |
 | `src/client/PetFollow.luau` | Equipped pets float behind their owners for everyone |
 
 ## Rebuilding assets
@@ -91,12 +119,14 @@ Rojo only touches these three folders. Everything else in your place (maps, othe
 These steps need Blender 5.3, plus [earshot](https://github.com/Leonxlnx/earshot) for audio.
 
 ```sh
-# Meshes: regenerates src/shared/Meshes/*.luau, FBX exports and concept renders
-blender -b --python tools/blender/build_assets.py -- .            # add --no-render to skip renders
+# Models: rebuilds both models, bakes textures, exports FBX + .blend, writes src/shared/Rigs/*
+blender -b --python tools/blender/eclipse_models.py -- . --preview
+# Lit renders (uses your GPU if Cycles has one configured)
+blender -b --python tools/blender/render_beauty.py -- . 128 1600
+# Storyboard frames (needs Pillow for the text overlay step)
+blender -b --python tools/blender/storyboard.py -- . 64 1280
 # Audio: renders stems with earshot and mixes them onto HatchTimeline.json
 python tools/audio/build_audio.py --earshot "$(command -v earshot)"
-# Offline check of the mesh data (decode, bounds, winding), using the Luau CLI
-luau tools/tests/mesh_data_test.luau
 ```
 
-If you change a beat time in `HatchTimeline.json`, re-run the audio build and upload the new track so the sound stays in sync.
+After rebuilding the models, re-import the FBX files: delete the old Models from `EclipseEggAssets` first. If you change a beat time in `HatchTimeline.json`, re-run the audio build and upload the new track so the sound stays in sync.

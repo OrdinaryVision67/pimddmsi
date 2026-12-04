@@ -16,3 +16,7 @@ sourcemap.json
 # Audio build intermediates (regenerate with tools/audio/build_audio.py)
 assets/audio/stems/
 assets/audio/*.wav
+
+# Model build previews and raw storyboard renders (regenerate with tools/blender/*)
+assets/models/previews/
+assets/storyboard/*_raw.png

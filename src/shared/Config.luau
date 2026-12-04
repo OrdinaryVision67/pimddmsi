@@ -5,14 +5,15 @@ local Config = {}
 
 Config.Egg = {
 	Id = "EclipseEgg",
+	Model = "EclipseEgg", -- imported model name in ReplicatedStorage.EclipseEggAssets
 	DisplayName = "Eclipse Egg",
 	Price = 1000,
-	-- Weighted pool. Add more pets here; anything not "Requiem" rarity still plays the full cinematic for now.
+	-- Weighted pool. Add more pets here.
 	Pets = {
 		{ Pet = "EclipseRequiemDragon", Weight = 1 },
 	},
-	PromptDistance = 12,
-	EggScale = 1.4, -- size of the egg on its stand
+	PromptDistance = 14,
+	StandHeight = 5.2, -- egg height on its stand, studs
 	-- Studio only: odds shown in the reveal while the egg has a single pet (real odds would read "1 IN 1").
 	-- Ignored in live servers, where the real weighted odds are always shown.
 	StudioDisplayChance = 1 / 10_000_000,
@@ -22,32 +23,38 @@ Config.Pets = {
 	EclipseRequiemDragon = {
 		DisplayName = "Eclipse Requiem Dragon",
 		Epithet = "DEVOURER OF THE SUN",
+		Realm = "ECLIPSE REALM",
 		Rarity = "Requiem",
-		Mesh = "EclipseRequiemDragon",
-		FollowScale = 0.6,
-		HatchScale = 2.1,
+		Model = "EclipseRequiemDragon",
+		FollowHeight = 3.4, -- studs, as a follower
+		HatchHeight = 11, -- studs, in the reveal
+		Lore = { "BEFORE THE FIRST DAWN...", "SOMETHING DEVOURED THE SUN" },
 	},
 }
 
 Config.Rarities = {
 	Requiem = {
-		Title = "REQUIEM",
-		Color = Color3.fromRGB(255, 176, 40),
-		Glow = Color3.fromRGB(255, 110, 20),
+		Title = "REQUIEM!!",
+		Luck = "ECLIPSE LUCK!!!",
+		Glow = Color3.fromRGB(255, 150, 40),
+		Outline = Color3.fromRGB(255, 196, 90),
+		Fog = Color3.fromRGB(60, 6, 10),
+		Gradient = { Color3.fromRGB(255, 250, 205), Color3.fromRGB(255, 184, 56), Color3.fromRGB(190, 40, 10) },
 	},
 }
 
--- Blender material name -> Roblox look. Neon parts glow under Bloom.
-Config.Materials = {
-	Obsidian = { Color = Color3.fromRGB(24, 18, 34), Material = Enum.Material.SmoothPlastic, Reflectance = 0.06 },
-	Gold = { Color = Color3.fromRGB(255, 178, 46), Material = Enum.Material.Foil, Reflectance = 0.15 },
-	Membrane = { Color = Color3.fromRGB(48, 10, 58), Material = Enum.Material.SmoothPlastic, Reflectance = 0 },
-	EyeGlow = { Color = Color3.fromRGB(255, 140, 20), Material = Enum.Material.Neon, Reflectance = 0 },
-	Corona = { Color = Color3.fromRGB(255, 190, 70), Material = Enum.Material.Neon, Reflectance = 0 },
-	CrackGlow = { Color = Color3.fromRGB(255, 110, 15), Material = Enum.Material.Neon, Reflectance = 0 },
-	Bone = { Color = Color3.fromRGB(236, 222, 196), Material = Enum.Material.SmoothPlastic, Reflectance = 0 },
-	Void = { Color = Color3.fromRGB(0, 0, 0), Material = Enum.Material.Neon, Reflectance = 0 },
-}
+-- How imported parts look, matched by keywords in the Blender part names (first match wins).
+-- Textured = keep the SurfaceAppearance the Importer created from the baked textures.
+export type PartStyle = { Keys: { string }, Color: Color3, Material: Enum.Material, Glow: boolean?, Textured: boolean?, Reflectance: number? }
+Config.PartStyles = {
+	{ Keys = { "Glow" }, Color = Color3.fromRGB(255, 150, 40), Material = Enum.Material.Neon, Glow = true },
+	{ Keys = { "Horns", "Spines", "Gold", "Talons" }, Color = Color3.fromRGB(255, 180, 52), Material = Enum.Material.Foil, Reflectance = 0.12 },
+	{ Keys = { "Teeth", "Claws" }, Color = Color3.fromRGB(238, 226, 200), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "Emblem", "Band" }, Color = Color3.fromRGB(8, 6, 12), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "Membrane" }, Textured = true, Color = Color3.fromRGB(78, 20, 64), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "Shell" }, Textured = true, Color = Color3.fromRGB(62, 30, 92), Material = Enum.Material.SmoothPlastic },
+	{ Keys = { "" }, Textured = true, Color = Color3.fromRGB(38, 28, 56), Material = Enum.Material.SmoothPlastic },
+} :: { PartStyle }
 
 Config.Sounds = {
 	-- Upload assets/audio/HatchRequiem.ogg (Studio > Asset Manager > Import) and paste its id here,
@@ -55,12 +62,13 @@ Config.Sounds = {
 	HatchTrack = "",
 	-- Used only while HatchTrack is empty: public APM library one-shots placed on the same cues.
 	Fallback = {
-		{ Cue = "BuildStart", Id = "rbxassetid://1837834536", Volume = 0.6, StopAt = "Eclipse" }, -- riser
+		{ Cue = "Summon", Id = "rbxassetid://1837834536", Volume = 0.55, StopAt = "Eclipse" }, -- riser
 		{ Cue = "Eclipse", Id = "rbxassetid://9043342495", Volume = 1 }, -- dark braam
+		{ Cue = "Eyes", Id = "rbxassetid://9043338333", Volume = 0.7 }, -- fear hit
 		{ Cue = "Silhouette", Id = "rbxassetid://1837831782", Volume = 0.8 }, -- resonant boom
 		{ Cue = "Burst", Id = "rbxassetid://9043338036", Volume = 1 }, -- big impact hit
 		{ Cue = "Roar", Id = "rbxassetid://9039690185", Volume = 0.9 }, -- magma braam
-		{ Cue = "Jackpot", Id = "rbxassetid://1844584698", Volume = 0.8 }, -- winner fanfare
+		{ Cue = "Title", Id = "rbxassetid://1844584698", Volume = 0.8 }, -- winner fanfare
 	} :: { { Cue: string, Id: string, Volume: number, StopAt: string? } },
 	Volume = 1,
 }

@@ -1,22 +1,21 @@
 {
-	"Duration": 14.0,
+	"Duration": 15.0,
 	"Summon": 0.0,
-	"Land": 0.45,
-	"BuildStart": 0.8,
+	"Land": 0.6,
 	"Heartbeats": [0.9, 1.5, 2.0, 2.4, 2.75, 3.05, 3.28],
 	"OddsSteps": ["1 IN 2", "1 IN 150", "1 IN 4.2K", "1 IN 63.2K", "1 IN 1.8M", "1 IN 99M", "1 IN ???????"],
-	"Eclipse": 3.4,
+	"Eclipse": 3.5,
 	"Lore": [
-		{ "At": 3.9, "Text": "THE SUN DID NOT SET." },
-		{ "At": 5.0, "Text": "IT WAS DEVOURED." }
+		{ "At": 3.9, "Text": "BEFORE THE FIRST DAWN..." },
+		{ "At": 5.1, "Text": "SOMETHING DEVOURED THE SUN" }
 	],
 	"TypeInterval": 0.045,
-	"Eyes": 6.3,
-	"Silhouette": 7.0,
-	"Outline": 7.6,
-	"Burst": 8.6,
-	"Roar": 8.85,
-	"Jackpot": 9.4,
-	"Name": 10.2,
-	"CanSkip": 11.5
+	"Eyes": 6.6,
+	"Silhouette": 7.6,
+	"Outline": 8.5,
+	"Burst": 9.5,
+	"Roar": 9.75,
+	"Title": 10.4,
+	"Name": 11.1,
+	"CanSkip": 12.2
 }

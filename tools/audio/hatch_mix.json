@@ -3,8 +3,8 @@
 	"stems": [
 		{"name": "summon_whoosh", "sound": "whoosh/deep", "at": "Summon", "gain": -6},
 		{"name": "land_boom", "sound": "boom/deep", "at": "Land", "align": "peak", "gain": -2},
-		{"name": "build_riser", "sound": "rise/air", "args": ["--dur", "2.6"], "at": "BuildStart", "gain": -7},
-		{"name": "build_tension", "sound": "rise/tension", "args": ["--dur", "2.6"], "at": "BuildStart", "gain": -10},
+		{"name": "build_riser", "sound": "rise/air", "args": ["--dur", "2.6"], "at": "Land", "offset": 0.2, "gain": -7},
+		{"name": "build_tension", "sound": "rise/tension", "args": ["--dur", "2.6"], "at": "Land", "offset": 0.2, "gain": -10},
 		{"name": "heartbeat", "sound": "heartbeat/pulse", "at": "Heartbeats", "align": "peak", "gain": -1, "rate": 0.85},
 		{"name": "odds_tick", "sound": "tick/metal", "at": "Heartbeats", "gain": -8},
 		{"name": "eclipse_drop", "sound": "sub_drop/long", "at": "Eclipse", "gain": 0},
@@ -22,12 +22,12 @@
 		{"name": "roar", "sound": "lion/roar", "at": "Roar", "gain": 1, "rate": 0.82, "drive": 3},
 		{"name": "roar_sub", "sound": "lion/roar", "at": "Roar", "gain": -5, "rate": 0.5, "seed": 7},
 		{"name": "roar_fire", "sound": "fire/large", "args": ["--dur", "3.5"], "at": "Roar", "gain": -12},
-		{"name": "jackpot_slam", "sound": "slam/title", "at": "Jackpot", "align": "peak", "gain": -2},
-		{"name": "jackpot_fanfare", "sound": "win/fanfare", "at": "Jackpot", "offset": 0.05, "gain": -5},
-		{"name": "jackpot_coins_a", "sound": "coins/handful", "at": "Jackpot", "offset": 0.1, "gain": -8},
-		{"name": "jackpot_coins_b", "sound": "coins/handful", "at": "Jackpot", "offset": 0.55, "gain": -9, "seed": 2},
-		{"name": "jackpot_coins_c", "sound": "coins/handful", "at": "Jackpot", "offset": 1.1, "gain": -10, "seed": 3},
-		{"name": "jackpot_sparkle", "sound": "sparkle/magic", "args": ["--dur", "4.4"], "at": "Jackpot", "gain": -14},
+		{"name": "jackpot_slam", "sound": "slam/title", "at": "Title", "align": "peak", "gain": -2},
+		{"name": "jackpot_fanfare", "sound": "win/fanfare", "at": "Title", "offset": 0.05, "gain": -5},
+		{"name": "jackpot_coins_a", "sound": "coins/handful", "at": "Title", "offset": 0.1, "gain": -8},
+		{"name": "jackpot_coins_b", "sound": "coins/handful", "at": "Title", "offset": 0.55, "gain": -9, "seed": 2},
+		{"name": "jackpot_coins_c", "sound": "coins/handful", "at": "Title", "offset": 1.1, "gain": -10, "seed": 3},
+		{"name": "jackpot_sparkle", "sound": "sparkle/magic", "args": ["--dur", "4.4"], "at": "Title", "gain": -14},
 		{"name": "name_bright", "sound": "coin/bright", "at": "Name", "gain": -8}
 	]
 }

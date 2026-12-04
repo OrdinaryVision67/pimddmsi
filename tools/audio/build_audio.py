@@ -78,7 +78,7 @@ wav = os.path.join(out_dir, "HatchRequiem.wav")
 sf.write(wav, total.astype(np.float32), SR)
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-c:a", "libvorbis", "-q:a", "6",
                 os.path.join(out_dir, "HatchRequiem.ogg")], check=True)
-for cue in ("Land", "Eclipse", "Eyes", "Silhouette", "Burst", "Roar", "Jackpot"):
+for cue in ("Land", "Eclipse", "Eyes", "Silhouette", "Burst", "Roar", "Title"):
     s = int(timeline[cue] * SR)
     print(f"cue {cue:<8} t={timeline[cue]:.2f}s  level={20 * np.log10(np.max(np.abs(total[s:s + SR // 10])) + 1e-9):6.1f} dBFS")
 print("WROTE", os.path.join(out_dir, "HatchRequiem.ogg"))

@@ -1,9 +1,13 @@
 --!strict
--- The Requiem hatch: a ~14 s cinematic played on a private stage high above the map.
--- Beats (src/shared/HatchTimeline.json, shared with the audio mix):
---   egg drops -> shakes while the odds climb -> the sun is eaten (cut to black, typed lore)
---   -> eyes open in the dark -> backlit silhouette -> gold outline + energy sucked in
---   -> BURST: full reveal, roar, god rays -> jackpot text, odds counter, coin rain.
+-- The Requiem hatch (~15 s), built from the storyboard in assets/storyboard/storyboard.png.
+--   1-2  In the world: the camera swoops onto the egg on its stand; it shakes harder with every
+--        heartbeat while the odds climb to "1 IN ???????" (ECLIPSE LUCK!!!).
+--   3    Hard cut to black; the lore types out.
+--   4    The Eclipse Realm (private stage high above the map): crimson haze, ash, two eyes open.
+--   5    The eclipse rises behind it: a black silhouette against the burning corona.
+--   6    A gold outline traces the silhouette while energy is pulled in.
+--   7-8  White flash -> full-colour reveal, god rays, shockwave, ROAR, then the title stack.
+-- Beat times live in src/shared/HatchTimeline.json (shared with the soundtrack mix).
 
 local ContentProvider = game:GetService("ContentProvider")
 local Lighting = game:GetService("Lighting")
@@ -17,45 +21,42 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("EclipseEgg")
 local Config = require(Shared:WaitForChild("Config"))
-local MeshBuilder = require(Shared:WaitForChild("MeshBuilder"))
+local Assets = require(Shared:WaitForChild("Assets"))
+local Rig = require(Shared:WaitForChild("Rig"))
 local T = require(Shared:WaitForChild("HatchTimeline")) :: any
+local UiText = require(script.Parent:WaitForChild("UiText"))
 
 local player = Players.LocalPlayer
 
-local STAGE = CFrame.new(0, 2500, 0)
-local GOLD = Color3.fromRGB(255, 184, 56)
-local EMBER = Color3.fromRGB(255, 110, 20)
+local STAGE = CFrame.new(0, 2600, 0)
 local WHITE = Color3.new(1, 1, 1)
 local BLACK = Color3.new(0, 0, 0)
 local TEX_SPARK = "rbxasset://textures/particles/sparkles_main.dds"
 local TEX_FIRE = "rbxasset://textures/particles/fire_main.dds"
 local TEX_SMOKE = "rbxasset://textures/particles/smoke_main.dds"
+local RENDER_STEP = "EclipseHatch"
 
 export type HatchResult = { Pet: string, Chance: number, Egg: string }
+export type Stand = { base: CFrame, displayEgg: Model? }
 
-----------------------------------------------------------------------------------------------
--- small helpers
-
+---------------------------------------------------------------------------------------------- helpers
 local function clamp01(x: number): number
 	return math.clamp(x, 0, 1)
 end
-
 local function lerp(a: number, b: number, t: number): number
 	return a + (b - a) * t
 end
-
--- 0..1 progress of t through [a, b]
 local function span(t: number, a: number, b: number): number
 	return clamp01((t - a) / (b - a))
 end
-
-local function easeOutCubic(x: number): number
+local function easeOut(x: number): number
 	return 1 - (1 - x) ^ 3
 end
-
+local function easeInOut(x: number): number
+	return if x < 0.5 then 4 * x ^ 3 else 1 - (-2 * x + 2) ^ 3 / 2
+end
 local function easeOutBack(x: number): number
-	local c1, c3 = 1.9, 2.9
-	return 1 + c3 * (x - 1) ^ 3 + c1 * (x - 1) ^ 2
+	return 1 + 2.7 * (x - 1) ^ 3 + 1.7 * (x - 1) ^ 2
 end
 
 local function formatOdds(chance: number): string
@@ -74,17 +75,12 @@ local function formatOdds(chance: number): string
 	return "1 IN " .. tostring(math.floor(n + 0.5))
 end
 
-local function new(className: string, props: { [string]: any }, children: { Instance }?): any
+local function new(className: string, props: { [string]: any }): any
 	local inst = Instance.new(className)
 	local parent = props.Parent
 	for k, v in props do
 		if k ~= "Parent" then
 			(inst :: any)[k] = v
-		end
-	end
-	if children then
-		for _, c in children do
-			c.Parent = inst
 		end
 	end
 	inst.Parent = parent
@@ -100,55 +96,63 @@ local function fxPart(props: { [string]: any }): Part
 	if props.Material == nil then
 		props.Material = Enum.Material.Neon
 	end
+	if props.TopSurface == nil then
+		props.TopSurface = Enum.SurfaceType.Smooth
+		props.BottomSurface = Enum.SurfaceType.Smooth
+	end
 	return new("Part", props)
 end
 
-local function emitter(parent: Instance, props: { [string]: any }): ParticleEmitter
-	props.Parent = parent
-	if props.Rate == nil then
-		props.Rate = 0
-	end
-	props.LightEmission = props.LightEmission or 1
-	return new("ParticleEmitter", props)
-end
-
 local function seq(...: number): NumberSequence
-	local values = { ... }
+	local v = { ... }
 	local keys = {}
-	for i = 1, #values, 2 do
-		table.insert(keys, NumberSequenceKeypoint.new(values[i], values[i + 1]))
+	for i = 1, #v, 2 do
+		table.insert(keys, NumberSequenceKeypoint.new(v[i], v[i + 1]))
 	end
 	return NumberSequence.new(keys)
 end
 
-local function textLabel(props: { [string]: any }, strokeThickness: number?): TextLabel
-	props.BackgroundTransparency = 1
-	props.TextScaled = true
-	props.AnchorPoint = props.AnchorPoint or Vector2.new(0.5, 0.5)
-	local label = new("TextLabel", props)
-	new("UIStroke", { Thickness = strokeThickness or 3, Color = Color3.fromRGB(20, 6, 0), Parent = label })
-	new("UIScale", { Parent = label })
-	return label
+local function emitter(parent: Instance, props: { [string]: any }): ParticleEmitter
+	props.Parent = parent
+	props.Rate = props.Rate or 0
+	props.LightEmission = props.LightEmission or 1
+	return new("ParticleEmitter", props)
 end
 
-local function setScale(gui: GuiObject, s: number)
-	local scale = gui:FindFirstChildOfClass("UIScale")
-	if scale then
-		scale.Scale = s
+-- Glow parts of a styled model (eyes, cracks, core...), keyed by a name fragment.
+local function glowParts(model: Model, fragment: string?): { BasePart }
+	local out = {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d:GetAttribute("EclipseGlow") then
+			local n = d:GetAttribute("EclipsePart")
+			if not fragment or (type(n) == "string" and string.find(n, fragment, 1, true)) then
+				table.insert(out, d)
+			end
+		end
+	end
+	return out
+end
+
+local function setTransparency(parts: { BasePart }, t: number)
+	for _, p in parts do
+		p.Transparency = t
 	end
 end
 
--- Fades a TextLabel and its stroke together.
-local function setTextAlpha(label: TextLabel, transparency: number)
-	label.TextTransparency = transparency
-	local stroke = label:FindFirstChildOfClass("UIStroke")
-	if stroke then
-		stroke.Transparency = transparency
+-- Moves non-glow parts under a sub-model so a Highlight can paint the body without hiding the eyes.
+local function splitBody(model: Model): Model
+	local body = Instance.new("Model")
+	body.Name = "BodyParts"
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d ~= model.PrimaryPart and not d:GetAttribute("EclipseGlow") then
+			d.Parent = body
+		end
 	end
+	body.Parent = model
+	return body
 end
 
-----------------------------------------------------------------------------------------------
-
+---------------------------------------------------------------------------------------------- module
 local HatchCinematic = {}
 local playing = false
 
@@ -156,9 +160,9 @@ function HatchCinematic.isPlaying(): boolean
 	return playing
 end
 
--- Emergency restore if play() errors part-way: give the player their camera and HUD back.
+-- Emergency restore if play() errors: camera, HUD, controls back to normal.
 function HatchCinematic.reset()
-	pcall(RunService.UnbindFromRenderStep, RunService, "EclipseHatch")
+	pcall(RunService.UnbindFromRenderStep, RunService, RENDER_STEP)
 	local camera = Workspace.CurrentCamera
 	camera.CameraType = Enum.CameraType.Custom
 	camera.FieldOfView = 70
@@ -168,23 +172,26 @@ function HatchCinematic.reset()
 			inst:Destroy()
 		end
 	end
-	local stage = Workspace:FindFirstChild("EclipseHatchStage")
-	if stage then
-		stage:Destroy()
+	for _, name in { "EclipseHatchStage", "EclipseHatchEgg" } do
+		local inst = Workspace:FindFirstChild(name)
+		if inst then
+			inst:Destroy()
+		end
 	end
-	local gui = player:FindFirstChild("PlayerGui") and player.PlayerGui:FindFirstChild("EclipseHatchGui")
+	local pg = player:FindFirstChild("PlayerGui")
+	local gui = pg and pg:FindFirstChild("EclipseHatchGui")
 	if gui then
 		gui:Destroy()
 	end
 	pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.All, true)
 	pcall(function()
-		local playerModule = require(player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule") :: ModuleScript) :: any
-		playerModule:GetControls():Enable()
+		local pm = require(player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule") :: ModuleScript) :: any
+		pm:GetControls():Enable()
 	end)
 	playing = false
 end
 
-function HatchCinematic.play(result: HatchResult)
+function HatchCinematic.play(result: HatchResult, stand: Stand)
 	if playing then
 		return
 	end
@@ -198,203 +205,200 @@ function HatchCinematic.play(result: HatchResult)
 		displayChance = Config.Egg.StudioDisplayChance
 	end
 
-	-- Build meshes first (yields once per session) so the timeline never stalls mid-cinematic.
-	local eggTemplate = MeshBuilder.getTemplate("EclipseEgg")
-	local petTemplate = MeshBuilder.getTemplate(pet.Mesh)
-
+	local eggTemplate = Assets.get(Config.Egg.Model, 5) or Assets.placeholder(Config.Egg.Model)
+	local petTemplate = Assets.get(pet.Model, 5) or Assets.placeholder(pet.Model)
 	local camera = Workspace.CurrentCamera
+
 	local cleanup: { Instance } = {}
 	local function own<X>(inst: X): X
 		table.insert(cleanup, inst :: any)
 		return inst
 	end
 
-	------------------------------------------------------------------ world: stage
-	local stage = own(new("Folder", { Name = "EclipseHatchStage", Parent = Workspace }))
+	---------------------------------------------------------------- world: hatch egg on the stand
+	local eggH = Config.Egg.StandHeight
+	local egg = own(eggTemplate:Clone())
+	egg.Name = "EclipseHatchEgg"
+	Assets.setHeight(egg, eggH)
+	egg:PivotTo(stand.base)
+	egg.Parent = Workspace
+	local eggGlow = glowParts(egg)
+	local eggLightPart = fxPart({ Size = Vector3.one, Transparency = 1, CFrame = stand.base * CFrame.new(0, eggH * 0.55, -eggH * 0.6), Parent = egg })
+	local eggLight = new("PointLight", { Color = rarity.Glow, Range = 22, Brightness = 0, Parent = eggLightPart })
+	local eggCore = fxPart({ Size = Vector3.one, Transparency = 1, CFrame = stand.base * CFrame.new(0, eggH * 0.5, 0), Parent = egg })
+	local eggSparks = emitter(eggCore, {
+		Texture = TEX_SPARK,
+		Color = ColorSequence.new(Color3.fromRGB(255, 235, 170), rarity.Glow),
+		Size = seq(0, 0.5, 1, 0),
+		Speed = NumberRange.new(8, 20),
+		SpreadAngle = Vector2.new(180, 180),
+		Lifetime = NumberRange.new(0.4, 0.9),
+		Drag = 3,
+		Acceleration = Vector3.new(0, -10, 0),
+	})
+	local displayParent = stand.displayEgg and stand.displayEgg.Parent
+	if stand.displayEgg then
+		stand.displayEgg.Parent = nil
+	end
 
-	-- Black box around the stage: invisible until the sun is eaten.
-	local voidSlabs: { BasePart } = {}
-	local R = 110
+	---------------------------------------------------------------- stage: the Eclipse Realm
+	local stage = own(new("Folder", { Name = "EclipseHatchStage", Parent = Workspace }))
+	local petH = pet.HatchHeight
+	local R = petH * 9
 	for _, cf in
 		{
 			CFrame.new(0, 0, -R),
 			CFrame.new(0, 0, R),
 			CFrame.new(-R, 0, 0) * CFrame.Angles(0, math.rad(90), 0),
 			CFrame.new(R, 0, 0) * CFrame.Angles(0, math.rad(90), 0),
-			CFrame.new(0, -R, 0) * CFrame.Angles(math.rad(90), 0, 0),
+			CFrame.new(0, -R * 0.15, 0) * CFrame.Angles(math.rad(90), 0, 0),
 			CFrame.new(0, R, 0) * CFrame.Angles(math.rad(90), 0, 0),
 		}
 	do
-		table.insert(
-			voidSlabs,
-			fxPart({
-				Size = Vector3.new(R * 2, R * 2, 1),
-				CFrame = STAGE * cf,
-				Color = BLACK,
-				Transparency = 1,
-				Parent = stage,
-			})
-		)
+		fxPart({ Size = Vector3.new(R * 2, R * 2, 2), CFrame = STAGE * cf, Color = Color3.fromRGB(6, 1, 3), Material = Enum.Material.SmoothPlastic, Parent = stage })
 	end
-
-	local egg = eggTemplate:Clone()
-	local eggScale = 1.6
-	egg:ScaleTo(eggScale)
-	egg:PivotTo(STAGE * CFrame.new(0, 14, 0))
-	egg.Parent = stage
-	local eggCracks = egg:FindFirstChild("Cracks") :: BasePart?
+	-- glossy obsidian floor right under the dragon
+	fxPart({ Size = Vector3.new(petH * 10, 1, petH * 10), CFrame = STAGE * CFrame.new(0, -0.5, 0), Color = Color3.fromRGB(10, 6, 14), Material = Enum.Material.Glass, Reflectance = 0.25, Parent = stage })
 
 	local dragon = petTemplate:Clone()
-	local petScale = pet.HatchScale
-	dragon:ScaleTo(petScale)
-	local dragonBase = STAGE * CFrame.Angles(0, math.pi, 0) -- face the camera
-	dragon:PivotTo(dragonBase)
-	local dragonParts: { BasePart } = {}
-	local originalStyle: { [BasePart]: { Color: Color3, Material: Enum.Material } } = {}
-	for _, d in dragon:GetDescendants() do
-		if d:IsA("BasePart") and d ~= dragon.PrimaryPart then
-			table.insert(dragonParts, d)
-			originalStyle[d] = { Color = d.Color, Material = d.Material }
-			d.Transparency = 1
+	Assets.setHeight(dragon, petH)
+	dragon:PivotTo(STAGE)
+	dragon.Parent = stage
+	local rig = Rig.new(dragon, pet.Model)
+	local bodyModel = splitBody(dragon)
+	local eyes = glowParts(dragon, "Eyes")
+	local otherGlow = {}
+	for _, p in glowParts(dragon) do
+		if not table.find(eyes, p) then
+			table.insert(otherGlow, p)
 		end
 	end
-	local dragonEyes = dragon:FindFirstChild("Eyes") :: BasePart?
-	dragon.Parent = stage
-	local highlight = new("Highlight", {
-		Adornee = dragon,
-		DepthMode = Enum.HighlightDepthMode.Occluded,
-		FillColor = GOLD,
-		FillTransparency = 1,
-		OutlineColor = GOLD,
-		OutlineTransparency = 1,
-		Enabled = false,
-		Parent = dragon,
-	})
-
-	-- The eclipse: black sun, burning corona and god rays behind the dragon.
-	local sunCF = STAGE * CFrame.new(0, 9, -34)
-	local sun = fxPart({ Shape = Enum.PartType.Ball, Size = Vector3.zero, CFrame = sunCF, Color = BLACK, Parent = stage })
-	local corona = fxPart({
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.2, 0, 0),
-		CFrame = sunCF * CFrame.new(0, 0, -0.6) * CFrame.Angles(0, math.rad(90), 0),
-		Color = GOLD,
-		Parent = stage,
-	})
-	local rayHub = fxPart({ Size = Vector3.one * 0.2, Transparency = 1, CFrame = sunCF * CFrame.new(0, 0, -1), Parent = stage })
-	local hubAttachment = new("Attachment", { Parent = rayHub })
-	local rays: { Beam } = {}
-	for i = 1, 18 do
-		local a = i / 18 * math.pi * 2
-		local tip = new("Attachment", { Position = Vector3.new(math.cos(a) * 95, math.sin(a) * 95, 0), Parent = rayHub })
-		table.insert(
-			rays,
-			new("Beam", {
-				Attachment0 = hubAttachment,
-				Attachment1 = tip,
-				Width0 = 2,
-				Width1 = if i % 2 == 0 then 26 else 14,
-				FaceCamera = true,
-				LightEmission = 1,
-				LightInfluence = 0,
-				Color = ColorSequence.new(Color3.fromRGB(255, 220, 140), EMBER),
-				Transparency = seq(0, 0.25, 1, 1),
-				Brightness = 2,
-				Segments = 1,
-				Enabled = false,
-				Parent = rayHub,
-			})
-		)
+	local bodyParts: { BasePart } = {}
+	for _, d in bodyModel:GetDescendants() do
+		if d:IsA("BasePart") then
+			table.insert(bodyParts, d)
+		end
 	end
-
-	-- Lights: warm key in front, hot rim from the sun for the silhouette.
-	local keyLightPart = fxPart({ Size = Vector3.one, Transparency = 1, CFrame = STAGE * CFrame.new(0, 7, 10), Parent = stage })
-	local keyLight = new("PointLight", { Color = Color3.fromRGB(255, 190, 120), Range = 28, Brightness = 0, Parent = keyLightPart })
-	local rimPart = fxPart({
-		Size = Vector3.one,
-		Transparency = 1,
-		CFrame = CFrame.lookAt((STAGE * CFrame.new(0, 10, -12)).Position, (STAGE * CFrame.new(0, 3, 0)).Position),
-		Parent = stage,
+	setTransparency(eyes, 1)
+	setTransparency(otherGlow, 1)
+	local highlight = new("Highlight", {
+		Adornee = bodyModel,
+		DepthMode = Enum.HighlightDepthMode.Occluded,
+		FillColor = BLACK,
+		FillTransparency = 0,
+		OutlineColor = rarity.Outline,
+		OutlineTransparency = 1,
+		Parent = bodyModel,
 	})
-	local rimLight = new("SpotLight", { Color = EMBER, Range = 40, Angle = 80, Brightness = 0, Face = Enum.NormalId.Front, Parent = rimPart })
 
-	-- Particle sources.
-	local core = fxPart({ Size = Vector3.one, Transparency = 1, CFrame = STAGE * CFrame.new(0, 2.4, 0), Parent = stage })
+	-- eclipse: black sun + burning corona + soft glow + god rays, behind the dragon
+	local sunCF = STAGE * CFrame.new(0, petH * 0.62, petH * 2.4)
+	local sunR = petH * 1.05
+	local sun = fxPart({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 0, 0), CFrame = sunCF * CFrame.Angles(0, math.rad(90), 0), Color = BLACK, Material = Enum.Material.SmoothPlastic, Parent = stage })
+	local corona = fxPart({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 0, 0), CFrame = sunCF * CFrame.new(0, 0, 0.4) * CFrame.Angles(0, math.rad(90), 0), Color = rarity.Glow, Parent = stage })
+	local glowDisc = fxPart({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 0, 0), CFrame = sunCF * CFrame.new(0, 0, 0.8) * CFrame.Angles(0, math.rad(90), 0), Color = Color3.fromRGB(255, 90, 20), Transparency = 0.6, Parent = stage })
+	local rayHub = fxPart({ Size = Vector3.one * 0.2, Transparency = 1, CFrame = sunCF * CFrame.new(0, 0, 1), Parent = stage })
+	local hub = new("Attachment", { Parent = rayHub })
+	local rays: { Beam } = {}
+	for i = 1, 22 do
+		local a = i / 22 * math.pi * 2
+		local tip = new("Attachment", { Position = Vector3.new(math.cos(a), math.sin(a), 0) * petH * 8, Parent = rayHub })
+		table.insert(rays, new("Beam", {
+			Attachment0 = hub,
+			Attachment1 = tip,
+			Width0 = petH * 0.15,
+			Width1 = petH * (if i % 2 == 0 then 2.6 else 1.4),
+			FaceCamera = true,
+			LightEmission = 1,
+			LightInfluence = 0,
+			Color = ColorSequence.new(Color3.fromRGB(255, 225, 160), Color3.fromRGB(255, 120, 40)),
+			Transparency = seq(0, 0.35, 1, 1),
+			Brightness = 2,
+			Segments = 1,
+			Enabled = false,
+			Parent = rayHub,
+		}))
+	end
+	local rimPart = fxPart({ Size = Vector3.one, Transparency = 1, CFrame = CFrame.lookAt((sunCF * CFrame.new(0, 0, -2)).Position, (STAGE * CFrame.new(0, petH * 0.5, 0)).Position), Parent = stage })
+	local rimLight = new("SpotLight", { Color = rarity.Glow, Range = petH * 4, Angle = 70, Brightness = 0, Parent = rimPart })
+	local keyPart = fxPart({ Size = Vector3.one, Transparency = 1, CFrame = STAGE * CFrame.new(petH * 0.6, petH * 0.9, -petH * 1.4), Parent = stage })
+	local keyLight = new("PointLight", { Color = Color3.fromRGB(255, 205, 150), Range = petH * 3.5, Brightness = 0, Parent = keyPart })
+
+	-- particles
+	local core = fxPart({ Size = Vector3.one, Transparency = 1, CFrame = CFrame.new(rig:point("Core")), Parent = stage })
 	local sparks = emitter(core, {
 		Texture = TEX_SPARK,
-		Color = ColorSequence.new(Color3.fromRGB(255, 230, 150), EMBER),
-		Size = seq(0, 0.7, 1, 0),
-		Speed = NumberRange.new(18, 46),
+		Color = ColorSequence.new(Color3.fromRGB(255, 235, 170), rarity.Glow),
+		Size = seq(0, petH * 0.07, 1, 0),
+		Speed = NumberRange.new(petH * 2, petH * 5),
 		SpreadAngle = Vector2.new(180, 180),
 		Lifetime = NumberRange.new(0.5, 1.3),
 		Drag = 3,
-		Acceleration = Vector3.new(0, -12, 0),
+		Acceleration = Vector3.new(0, -petH, 0),
 	})
 	local fire = emitter(core, {
 		Texture = TEX_FIRE,
-		Color = ColorSequence.new(Color3.fromRGB(255, 200, 90), Color3.fromRGB(200, 30, 10)),
-		Size = seq(0, 3, 1, 9),
+		Color = ColorSequence.new(Color3.fromRGB(255, 205, 100), Color3.fromRGB(200, 30, 10)),
+		Size = seq(0, petH * 0.3, 1, petH * 0.9),
 		Transparency = seq(0, 0.1, 1, 1),
-		Speed = NumberRange.new(14, 30),
+		Speed = NumberRange.new(petH * 1.5, petH * 3),
 		SpreadAngle = Vector2.new(180, 180),
 		Lifetime = NumberRange.new(0.5, 0.9),
 		Drag = 4,
 		RotSpeed = NumberRange.new(-90, 90),
 	})
-	local smoke = emitter(core, {
-		Texture = TEX_SMOKE,
-		LightEmission = 0,
-		Color = ColorSequence.new(Color3.fromRGB(60, 30, 70)),
-		Size = seq(0, 5, 1, 14),
-		Transparency = seq(0, 0.35, 1, 1),
-		Speed = NumberRange.new(6, 14),
-		SpreadAngle = Vector2.new(180, 180),
-		Lifetime = NumberRange.new(1.4, 2.4),
-		Drag = 2,
-		RotSpeed = NumberRange.new(-30, 30),
-	})
-	-- Energy pulled inward from a big shell before the burst.
-	local shell = fxPart({ Shape = Enum.PartType.Ball, Size = Vector3.one * 30, Transparency = 1, CFrame = core.CFrame, Parent = stage })
+	local shell = fxPart({ Shape = Enum.PartType.Ball, Size = Vector3.one * petH * 3, Transparency = 1, CFrame = core.CFrame, Parent = stage })
 	local suction = emitter(shell, {
 		Texture = TEX_SPARK,
 		Shape = Enum.ParticleEmitterShape.Sphere,
 		ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
 		ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward,
-		Color = ColorSequence.new(WHITE, GOLD),
-		Size = seq(0, 0.15, 0.5, 0.45, 1, 0),
-		Speed = NumberRange.new(28, 34),
-		Lifetime = NumberRange.new(0.45, 0.5),
+		Color = ColorSequence.new(WHITE, rarity.Outline),
+		Size = seq(0, petH * 0.015, 0.5, petH * 0.045, 1, 0),
+		Speed = NumberRange.new(petH * 3, petH * 3.4),
+		Lifetime = NumberRange.new(0.42, 0.48),
 		Orientation = Enum.ParticleOrientation.VelocityParallel,
 		Squash = seq(0, -1.5, 1, -1.5),
 	})
-	-- Ash drifting through the dark, embers rising after the reveal.
-	local air = fxPart({ Size = Vector3.new(36, 18, 14), Transparency = 1, CFrame = STAGE * CFrame.new(0, 6, 2), Parent = stage })
+	local air = fxPart({ Size = Vector3.new(petH * 4, petH * 1.6, petH * 1.6), Transparency = 1, CFrame = STAGE * CFrame.new(0, petH * 0.6, -petH * 0.4), Parent = stage })
+	local haze = emitter(air, {
+		Texture = TEX_SMOKE,
+		Shape = Enum.ParticleEmitterShape.Box,
+		Color = ColorSequence.new(rarity.Fog),
+		LightEmission = 0.15,
+		Size = seq(0, petH * 1.2, 1, petH * 2.2),
+		Transparency = seq(0, 1, 0.3, 0.72, 0.7, 0.72, 1, 1),
+		Speed = NumberRange.new(0.5, 2),
+		Lifetime = NumberRange.new(5, 7),
+		RotSpeed = NumberRange.new(-10, 10),
+		Rate = 0,
+	})
 	local ash = emitter(air, {
 		Texture = TEX_SPARK,
 		Shape = Enum.ParticleEmitterShape.Box,
-		Color = ColorSequence.new(Color3.fromRGB(255, 160, 90)),
-		Size = seq(0, 0, 0.2, 0.18, 0.8, 0.18, 1, 0),
-		Speed = NumberRange.new(1, 3),
-		Acceleration = Vector3.new(4, -1, 0),
-		Lifetime = NumberRange.new(2.5, 4),
-		LightEmission = 0.6,
+		Color = ColorSequence.new(Color3.fromRGB(255, 150, 80)),
+		Size = seq(0, 0, 0.2, petH * 0.02, 0.8, petH * 0.02, 1, 0),
+		Speed = NumberRange.new(0.5, 2),
+		Acceleration = Vector3.new(petH * 0.3, -0.3, 0),
+		Lifetime = NumberRange.new(3, 5),
+		LightEmission = 0.7,
 	})
 	local embers = emitter(air, {
 		Texture = TEX_SPARK,
 		Shape = Enum.ParticleEmitterShape.Box,
-		Color = ColorSequence.new(Color3.fromRGB(255, 220, 120), EMBER),
-		Size = seq(0, 0, 0.2, 0.35, 1, 0),
+		Color = ColorSequence.new(Color3.fromRGB(255, 225, 130), rarity.Glow),
+		Size = seq(0, 0, 0.2, petH * 0.035, 1, 0),
 		Speed = NumberRange.new(1, 4),
-		Acceleration = Vector3.new(0, 4, 0),
+		Acceleration = Vector3.new(0, petH * 0.35, 0),
 		Lifetime = NumberRange.new(2, 3.5),
 	})
 
-	------------------------------------------------------------------ post-processing
+	---------------------------------------------------------------- post-processing
 	local cc = own(new("ColorCorrectionEffect", { Name = "EclipseHatchCC", Parent = Lighting }))
-	local bloom = own(new("BloomEffect", { Name = "EclipseHatchBloom", Intensity = 0.6, Size = 36, Threshold = 1.2, Parent = Lighting }))
+	local bloom = own(new("BloomEffect", { Name = "EclipseHatchBloom", Intensity = 0.6, Size = 40, Threshold = 1.1, Parent = Lighting }))
 	local blur = own(new("BlurEffect", { Name = "EclipseHatchBlur", Size = 0, Parent = Lighting }))
 
-	------------------------------------------------------------------ GUI
+	---------------------------------------------------------------- GUI
 	local playerGui = player:WaitForChild("PlayerGui")
 	local gui = own(new("ScreenGui", {
 		Name = "EclipseHatchGui",
@@ -404,196 +408,104 @@ function HatchCinematic.play(result: HatchResult)
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Parent = playerGui,
 	}))
-	local function fullFrame(color: Color3, z: number): Frame
-		return new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = color, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = z, Parent = gui })
+	local function full(color: Color3, z: number, alpha: number): Frame
+		return new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = color, BackgroundTransparency = alpha, BorderSizePixel = 0, ZIndex = z, Parent = gui })
 	end
-	-- Edge vignette from four gradient strips (no image assets needed).
-	local vignette = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = gui })
+	-- vignette from four gradient strips (no image assets)
+	local vignette = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1, Parent = gui })
+	local strips: { Frame } = {}
 	for i, rot in { 90, 270, 0, 180 } do
 		local vertical = i <= 2
 		local strip = new("Frame", {
-			Size = if vertical then UDim2.fromScale(1, 0.35) else UDim2.fromScale(0.3, 1),
-			Position = if i == 1 then UDim2.fromScale(0, 0) elseif i == 2 then UDim2.fromScale(0, 0.65) elseif i == 3 then UDim2.fromScale(0, 0) else UDim2.fromScale(0.7, 0),
+			Size = if vertical then UDim2.fromScale(1, 0.3) else UDim2.fromScale(0.25, 1),
+			Position = if i == 1 then UDim2.fromScale(0, 0) elseif i == 2 then UDim2.fromScale(0, 0.7) elseif i == 3 then UDim2.fromScale(0, 0) else UDim2.fromScale(0.75, 0),
 			BackgroundColor3 = BLACK,
+			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
+			ZIndex = 1,
 			Parent = vignette,
 		})
 		new("UIGradient", { Rotation = rot, Transparency = seq(0, 0, 1, 1), Parent = strip })
+		table.insert(strips, strip)
 	end
-	local vignetteStrips = vignette:GetChildren() :: { Frame }
+	local blackout = full(BLACK, 30, 1)
+	local flash = full(WHITE, 40, 1)
+	local fade = full(BLACK, 45, 1)
 
-	local flash = fullFrame(WHITE, 40)
-	local fade = fullFrame(BLACK, 45)
+	local luck = UiText.new({ Text = rarity.Luck, Font = Enum.Font.LuckiestGuy, Position = UDim2.fromScale(0.5, 0.1), Size = UDim2.fromScale(0.5, 0.075), Outline = 4, Gradient = { Color3.fromRGB(255, 90, 80), Color3.fromRGB(255, 215, 90), Color3.fromRGB(255, 120, 40) }, ZIndex = 10, Parent = gui })
+	luck:setAlpha(1)
+	local odds = UiText.new({ Text = "", Font = Enum.Font.LuckiestGuy, Color = WHITE, Position = UDim2.fromScale(0.5, 0.19), Size = UDim2.fromScale(0.4, 0.07), Outline = 4, ZIndex = 10, Parent = gui })
+	local oddsGhosts = {
+		UiText.new({ Text = "", Font = Enum.Font.LuckiestGuy, Color = Color3.fromRGB(255, 30, 60), Position = UDim2.fromScale(0.5, 0.19), Size = UDim2.fromScale(0.4, 0.07), Outline = 0, ZIndex = 9, Parent = gui }),
+		UiText.new({ Text = "", Font = Enum.Font.LuckiestGuy, Color = Color3.fromRGB(40, 140, 255), Position = UDim2.fromScale(0.5, 0.19), Size = UDim2.fromScale(0.4, 0.07), Outline = 0, ZIndex = 9, Parent = gui }),
+	}
+	for _, g in oddsGhosts do
+		g:setAlpha(1)
+	end
+	local loreLines: { TextLabel } = {}
+	for i = 1, 2 do
+		local l = new("TextLabel", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.46 + (i - 1) * 0.07),
+			Size = UDim2.fromScale(0.8, 0.042),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBlack,
+			TextScaled = true,
+			Text = "",
+			TextColor3 = if i == 1 then Color3.fromRGB(255, 190, 110) else WHITE,
+			ZIndex = 35,
+			Parent = gui,
+		})
+		table.insert(loreLines, l)
+	end
 
-	local oddsLuck = textLabel({
-		Text = "ECLIPSE LUCK!!!",
-		Font = Enum.Font.LuckiestGuy,
-		TextColor3 = WHITE,
-		Position = UDim2.fromScale(0.5, 0.13),
-		Size = UDim2.fromScale(0.5, 0.06),
-		TextTransparency = 1,
-		ZIndex = 10,
-		Parent = gui,
-	})
-	new("UIGradient", {
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 80, 80)),
-			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 220, 80)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 120, 40)),
-		}),
-		Parent = oddsLuck,
-	})
-	local oddsLabel = textLabel({
-		Text = "",
-		Font = Enum.Font.LuckiestGuy,
-		TextColor3 = WHITE,
-		Position = UDim2.fromScale(0.5, 0.21),
-		Size = UDim2.fromScale(0.4, 0.075),
-		ZIndex = 10,
-		Parent = gui,
-	}, 4)
-	local loreLabel = textLabel({
-		Text = "",
-		Font = Enum.Font.GothamBlack,
-		TextColor3 = Color3.fromRGB(255, 214, 160),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(0.7, 0.045),
-		ZIndex = 10,
-		Parent = gui,
-	}, 0)
-
-	-- Reveal HUD ring with ticks (reference: circular frame around the creature).
-	local ring = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.45),
-		Size = UDim2.fromScale(0.8, 0.8),
-		BackgroundTransparency = 1,
-		Visible = false,
-		ZIndex = 2,
-		Parent = gui,
-	}, {
-		new("UIAspectRatioConstraint", {}),
-		new("UIScale", {}),
-	})
-	local ringCircle = new("Frame", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		ZIndex = 2,
-		Parent = ring,
-	}, {
-		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }),
-		new("UIStroke", { Color = GOLD, Thickness = 2, Transparency = 0.3 }),
-	})
+	-- HUD ring with ticks around the creature (reference: reveal frame)
+	local ring = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.36), Size = UDim2.fromScale(0.62, 0.62), BackgroundTransparency = 1, Visible = false, ZIndex = 2, Parent = gui })
+	new("UIAspectRatioConstraint", { Parent = ring })
+	local ringScale = new("UIScale", { Parent = ring })
+	local ringCircle = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2, Parent = ring })
+	new("UICorner", { CornerRadius = UDim.new(0.5, 0), Parent = ringCircle })
+	new("UIStroke", { Color = rarity.Outline, Thickness = 2, Transparency = 0.35, Parent = ringCircle })
 	local ticks = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2, Parent = ring })
-	for i = 1, 72 do
-		local a = i / 72 * math.pi * 2
-		local long = i % 6 == 0
+	for i = 1, 96 do
+		local a = i / 96 * math.pi * 2
+		local long = i % 8 == 0
 		new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5 + math.cos(a) * 0.54, 0.5 + math.sin(a) * 0.54),
-			Size = UDim2.new(0, 3, if long then 0.05 else 0.025, 0),
+			Position = UDim2.fromScale(0.5 + math.cos(a) * 0.535, 0.5 + math.sin(a) * 0.535),
+			Size = UDim2.new(0, 2, if long then 0.05 else 0.022, 0),
 			Rotation = math.deg(a) + 90,
-			BackgroundColor3 = if long then GOLD else Color3.fromRGB(255, 140, 60),
+			BackgroundColor3 = if long then rarity.Outline else Color3.fromRGB(255, 150, 70),
+			BackgroundTransparency = if long then 0 else 0.3,
 			BorderSizePixel = 0,
 			ZIndex = 2,
 			Parent = ticks,
 		})
 	end
 
-	-- Speed lines rushing inward while energy is pulled into the dragon.
+	-- speed lines rushing inward during the outline beat
 	local speedLines: { Frame } = {}
 	local lineAngles: { number } = {}
-	for i = 1, 36 do
+	for i = 1, 40 do
 		lineAngles[i] = math.random() * math.pi * 2
-		speedLines[i] = new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			BackgroundColor3 = Color3.fromRGB(255, 236, 200),
-			BorderSizePixel = 0,
-			Visible = false,
-			ZIndex = 3,
-			Parent = gui,
-		})
+		speedLines[i] = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(255, 236, 200), BorderSizePixel = 0, Visible = false, ZIndex = 3, Parent = gui })
 	end
 
-	local epithet = textLabel({
-		Text = pet.Epithet or "",
-		Font = Enum.Font.FredokaOne,
-		TextColor3 = Color3.fromRGB(255, 214, 120),
-		Position = UDim2.fromScale(0.5, 0.6),
-		Size = UDim2.fromScale(0.5, 0.04),
-		TextTransparency = 1,
-		ZIndex = 12,
-		Parent = gui,
-	}, 2)
-	local title = textLabel({
-		Text = rarity.Title .. "!!",
-		Font = Enum.Font.LuckiestGuy,
-		TextColor3 = WHITE,
-		Position = UDim2.fromScale(0.5, 0.68),
-		Size = UDim2.fromScale(0.62, 0.13),
-		TextTransparency = 1,
-		ZIndex = 12,
-		Parent = gui,
-	}, 5)
-	local titleGradient = new("UIGradient", {
-		Rotation = 90,
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 250, 200)),
-			ColorSequenceKeypoint.new(0.45, GOLD),
-			ColorSequenceKeypoint.new(0.55, Color3.fromRGB(255, 120, 30)),
-			ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 20, 10)),
-		}),
-		Parent = title,
-	})
-	local shine = new("UIGradient", {
-		Rotation = 20,
-		Transparency = seq(0, 1, 0.45, 1, 0.5, 0.2, 0.55, 1, 1, 1),
-		Offset = Vector2.new(-1, 0),
-		Parent = textLabel({
-			Text = title.Text,
-			Font = title.Font,
-			TextColor3 = WHITE,
-			Position = title.Position,
-			Size = title.Size,
-			TextTransparency = 1,
-			ZIndex = 13,
-			Name = "TitleShine",
-			Parent = gui,
-		}, 0),
-	})
-	local titleShine = shine.Parent :: TextLabel
-	local oddsFinal = textLabel({
-		Text = "",
-		Font = Enum.Font.LuckiestGuy,
-		TextColor3 = Color3.fromRGB(255, 70, 110),
-		Position = UDim2.fromScale(0.5, 0.775),
-		Size = UDim2.fromScale(0.36, 0.055),
-		TextTransparency = 1,
-		ZIndex = 12,
-		Parent = gui,
-	}, 3)
-	local nameLabel = textLabel({
-		Text = string.upper(pet.DisplayName),
-		Font = Enum.Font.FredokaOne,
-		TextColor3 = WHITE,
-		Position = UDim2.fromScale(0.5, 0.85),
-		Size = UDim2.fromScale(0.7, 0.065),
-		TextTransparency = 1,
-		ZIndex = 12,
-		Parent = gui,
-	}, 4)
-	local continueLabel = textLabel({
-		Text = if UserInputService.TouchEnabled then "TAP TO CONTINUE" else "CLICK TO CONTINUE",
-		Font = Enum.Font.FredokaOne,
-		TextColor3 = Color3.fromRGB(230, 220, 255),
-		Position = UDim2.fromScale(0.5, 0.94),
-		Size = UDim2.fromScale(0.3, 0.03),
-		TextTransparency = 1,
-		ZIndex = 12,
-		Parent = gui,
-	}, 2)
+	local epithet = UiText.new({ Text = pet.Epithet, Font = Enum.Font.FredokaOne, Color = Color3.fromRGB(255, 220, 140), Position = UDim2.fromScale(0.5, 0.6), Size = UDim2.fromScale(0.42, 0.036), Outline = 2, ZIndex = 12, Parent = gui })
+	local realm = UiText.new({ Text = pet.Realm, Font = Enum.Font.FredokaOne, Color = Color3.fromRGB(255, 70, 90), Position = UDim2.fromScale(0.5, 0.645), Size = UDim2.fromScale(0.3, 0.032), Outline = 2, ZIndex = 12, Parent = gui })
+	local title = UiText.new({ Text = rarity.Title, Font = Enum.Font.LuckiestGuy, Position = UDim2.fromScale(0.5, 0.735), Size = UDim2.fromScale(0.6, 0.13), Outline = 6, Gradient = rarity.Gradient, ZIndex = 12, Parent = gui })
+	local shineGradient = new("UIGradient", { Rotation = 20, Transparency = seq(0, 1, 0.42, 1, 0.5, 0.15, 0.58, 1, 1, 1), Offset = Vector2.new(-1, 0) })
+	local shine = new("TextLabel", { Name = "Shine", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Font = Enum.Font.LuckiestGuy, TextScaled = true, Text = rarity.Title, TextColor3 = WHITE, ZIndex = 15, Parent = title.frame })
+	shineGradient.Parent = shine
+	local oddsFinal = UiText.new({ Text = "", Font = Enum.Font.LuckiestGuy, Color = Color3.fromRGB(255, 70, 110), Position = UDim2.fromScale(0.5, 0.828), Size = UDim2.fromScale(0.32, 0.06), Outline = 4, ZIndex = 12, Parent = gui })
+	local nameLabel = UiText.new({ Text = string.upper(pet.DisplayName), Font = Enum.Font.FredokaOne, Color = WHITE, Position = UDim2.fromScale(0.5, 0.9), Size = UDim2.fromScale(0.62, 0.06), Outline = 4, ZIndex = 12, Parent = gui })
+	local continueLabel = UiText.new({ Text = if UserInputService.TouchEnabled then "TAP TO CONTINUE" else "CLICK TO CONTINUE", Font = Enum.Font.FredokaOne, Color = Color3.fromRGB(235, 225, 255), Position = UDim2.fromScale(0.5, 0.965), Size = UDim2.fromScale(0.24, 0.028), Outline = 2, ZIndex = 12, Parent = gui })
+	for _, l in { epithet, realm, title, oddsFinal, nameLabel, continueLabel } do
+		l:setAlpha(1)
+	end
+	shine.TextTransparency = 1
 
-	------------------------------------------------------------------ sound
+	---------------------------------------------------------------- sound
 	local sounds: { Sound } = {}
 	local track: Sound? = nil
 	if Config.Sounds.HatchTrack ~= "" then
@@ -614,7 +526,7 @@ function HatchCinematic.play(result: HatchResult)
 		task.wait()
 	end
 
-	------------------------------------------------------------------ hide HUD, lock controls
+	---------------------------------------------------------------- HUD + controls off
 	local coreTypes = { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Backpack, Enum.CoreGuiType.Chat, Enum.CoreGuiType.Health, Enum.CoreGuiType.EmotesMenu }
 	local coreState: { [Enum.CoreGuiType]: boolean } = {}
 	for _, ct in coreTypes do
@@ -623,8 +535,8 @@ function HatchCinematic.play(result: HatchResult)
 	end
 	local controls: any = nil
 	pcall(function()
-		local playerModule = require(player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule") :: ModuleScript) :: any
-		controls = playerModule:GetControls()
+		local pm = require(player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule") :: ModuleScript) :: any
+		controls = pm:GetControls()
 		controls:Disable()
 	end)
 	local hiddenGuis: { ScreenGui } = {}
@@ -634,45 +546,28 @@ function HatchCinematic.play(result: HatchResult)
 			table.insert(hiddenGuis, g)
 		end
 	end
-
 	local savedCameraType = camera.CameraType
 	local savedFov = camera.FieldOfView
-	camera.CameraType = Enum.CameraType.Scriptable
+	local startCam = camera.CFrame
 
-	------------------------------------------------------------------ timeline state
+	---------------------------------------------------------------- timeline
 	local shake = 0
 	local fovPunch = 0
 	local eggPulse = 0
-	local beatIndex = 0
-	local dragonLunge = 0
+	local beat = 0
+	local roarAt = math.huge
 	local finished = false
 	local canSkip = false
-	local shards: { { part: Part, vel: Vector3, spin: Vector3, born: number } } = {}
-	local coins: { { part: Part, vel: Vector3, spin: Vector3, born: number } } = {}
-	local shockwaves: { { part: Part, born: number, life: number, from: number, to: number } } = {}
+	local inRealm = false
+	local shockwaves: { { part: Part, born: number, life: number, size: number, flat: boolean } } = {}
 
-	local function setDragonVisible(visibleEyesOnly: boolean)
-		for _, p in dragonParts do
-			p.Transparency = if visibleEyesOnly and p ~= dragonEyes then 1 else 0
-		end
-	end
-	local function setSilhouette(on: boolean)
-		for _, p in dragonParts do
-			if p ~= dragonEyes then
-				local o = originalStyle[p]
-				p.Color = if on then BLACK else o.Color
-				p.Material = if on then Enum.Material.SmoothPlastic else o.Material
-			end
-		end
-	end
-
-	local function shockwave(size: number, life: number, material: Enum.Material, color: Color3, shape: Enum.PartType)
+	local function shockwave(size: number, life: number, material: Enum.Material, color: Color3, flat: boolean)
 		local cf = core.CFrame
-		if shape == Enum.PartType.Cylinder then
-			cf = cf * CFrame.Angles(0, 0, math.rad(90)) -- flat disc lying in the ground plane
+		if flat then
+			cf = CFrame.new(STAGE.Position + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90))
 		end
-		local p = fxPart({ Shape = shape, Size = Vector3.one, CFrame = cf, Color = color, Material = material, Parent = stage })
-		table.insert(shockwaves, { part = p, born = os.clock(), life = life, from = 1, to = size })
+		local p = fxPart({ Shape = if flat then Enum.PartType.Cylinder else Enum.PartType.Ball, Size = Vector3.one, CFrame = cf, Color = color, Material = material, Parent = stage })
+		table.insert(shockwaves, { part = p, born = os.clock(), life = life, size = size, flat = flat })
 	end
 
 	local events: { { At: number, Fn: () -> () } } = {}
@@ -680,14 +575,13 @@ function HatchCinematic.play(result: HatchResult)
 		table.insert(events, { At = time, Fn = fn })
 	end
 
-	-- Sound cues
 	if track then
 		at(0, function()
 			(track :: Sound):Play()
 		end)
 	else
 		for i, f in Config.Sounds.Fallback do
-			at(T[f.Cue], function()
+			at(T[f.Cue] or 0, function()
 				sounds[i]:Play()
 			end)
 			if f.StopAt then
@@ -699,172 +593,122 @@ function HatchCinematic.play(result: HatchResult)
 	end
 
 	at(T.Land, function()
-		shake = math.max(shake, 0.6)
-		fovPunch = -6
+		shake = math.max(shake, 0.5)
 		eggPulse = 1
-		sparks:Emit(25)
-		keyLight.Brightness = 1.5
+		eggSparks:Emit(20)
 	end)
-
-	for i, beat in T.Heartbeats do
-		at(beat, function()
-			beatIndex = i
+	for i, b in T.Heartbeats do
+		at(b, function()
+			beat = i
 			eggPulse = 1
-			shake = math.max(shake, 0.25 + i * 0.08)
-			fovPunch = -2.5 - i * 0.5
-			sparks:Emit(6 + i * 4)
-			oddsLabel.Text = T.OddsSteps[i] or ""
-			setScale(oddsLabel, 1.7)
-			local steps = #T.Heartbeats
-			oddsLabel.TextColor3 = WHITE:Lerp(Color3.fromRGB(255, 60, 60), (i - 1) / (steps - 1))
+			shake = math.max(shake, 0.2 + i * 0.09)
+			fovPunch = -2 - i * 0.6
+			eggSparks:Emit(6 + i * 5)
+			odds:setText(T.OddsSteps[i] or "")
+			odds.scale.Scale = 1.7
+			odds:setColor(WHITE:Lerp(Color3.fromRGB(255, 60, 90), (i - 1) / (#T.Heartbeats - 1)))
 			if i >= 4 then
-				oddsLuck.TextTransparency = 0
-				setScale(oddsLuck, 1.4)
+				luck:setAlpha(0)
+				luck.scale.Scale = 1.35
 			end
 		end)
 	end
 
-	-- The sun is eaten: hard cut to black, egg shatters into glowing shards.
+	-- hard cut to black; move everything to the realm behind it
 	at(T.Eclipse, function()
-		for _, s in voidSlabs do
-			s.Transparency = 0
+		blackout.BackgroundTransparency = 0
+		odds:setAlpha(1)
+		luck:setAlpha(1)
+		for _, g in oddsGhosts do
+			g:setAlpha(1)
 		end
-		flash.BackgroundTransparency = 0.1
-		shake = math.max(shake, 1.2)
-		fovPunch = 8
-		oddsLabel.Visible = false
-		oddsLuck.Visible = false
-		keyLight.Brightness = 0
-		local center = egg:GetPivot().Position + Vector3.new(0, 2, 0)
-		for i = 1, 18 do
-			local dir = Vector3.new(math.random() - 0.5, math.random() * 0.8, math.random() - 0.5).Unit
-			local p = fxPart({
-				Size = Vector3.new(0.5 + math.random() * 0.8, 0.12, 0.4 + math.random() * 0.7),
-				CFrame = CFrame.new(center + dir * 1.2) * CFrame.Angles(math.random() * 6, math.random() * 6, 0),
-				Color = if i % 3 == 0 then GOLD else EMBER,
-				Parent = stage,
-			})
-			table.insert(shards, { part = p, vel = dir * (10 + math.random() * 14), spin = Vector3.new(math.random() * 8, math.random() * 8, 0), born = os.clock() })
-		end
-		egg:Destroy()
-		ash.Rate = 18
-		cc.Contrast = 0.25
-		cc.Saturation = -0.15
-		camera.CFrame = CFrame.lookAt((STAGE * CFrame.new(0, 4.2, 19)).Position, (STAGE * CFrame.new(0, 3.6, 0)).Position)
+		egg.Parent = nil
+		inRealm = true
+		haze.Rate = 3
+		haze:Emit(14)
+		ash.Rate = 14
+		cc.TintColor = WHITE
+		cc.Brightness = 0
+		cc.Contrast = 0.2
+		cc.Saturation = -0.1
 	end)
 
-	-- Typed lore lines.
 	for li, line in T.Lore do
-		local text: string = line.Text
-		local nextAt = if T.Lore[li + 1] then T.Lore[li + 1].At else T.Eyes
+		local text: string = pet.Lore and pet.Lore[li] or line.Text
 		for c = 1, #text do
 			at(line.At + (c - 1) * T.TypeInterval, function()
-				loreLabel.Text = string.sub(text, 1, c)
-				setTextAlpha(loreLabel, 0)
+				loreLines[li].Text = string.sub(text, 1, c)
 			end)
 		end
-		at(nextAt - 0.2, function()
-			loreLabel.Text = ""
-		end)
 	end
 
 	at(T.Eyes, function()
-		setDragonVisible(true)
-		if dragonEyes then
-			dragonEyes.Transparency = 1
+		for _, l in loreLines do
+			l.Text = ""
 		end
 	end)
-
 	at(T.Silhouette, function()
-		setSilhouette(true)
-		setDragonVisible(false)
 		for _, b in rays do
 			b.Enabled = true
 		end
-		rimLight.Brightness = 6
-		shake = math.max(shake, 0.5)
-		fovPunch = -4
+		rimLight.Brightness = 8
+		shake = math.max(shake, 0.6)
+		fovPunch = -5
+		embers.Rate = 10
 	end)
-
 	at(T.Outline, function()
-		highlight.Enabled = true
-		suction.Rate = 220
+		suction.Rate = 260
 		for _, l in speedLines do
 			l.Visible = true
 		end
 	end)
-
-	-- BURST: full-colour reveal.
 	at(T.Burst, function()
-		setSilhouette(false)
+		highlight.Enabled = false
+		setTransparency(otherGlow, 0)
 		suction.Rate = 0
 		for _, l in speedLines do
 			l.Visible = false
 		end
 		flash.BackgroundTransparency = 0
-		blur.Size = 28
-		shake = math.max(shake, 2.2)
-		fovPunch = 16
-		sparks:Emit(160)
-		fire:Emit(40)
-		smoke:Emit(26)
-		embers.Rate = 30
+		blur.Size = 30
+		shake = math.max(shake, 2.4)
+		fovPunch = 18
+		sparks:Emit(170)
+		fire:Emit(46)
+		embers.Rate = 34
 		ash.Rate = 0
+		haze.Rate = 1
 		keyLight.Brightness = 3.5
-		rimLight.Brightness = 3
-		bloom.Intensity = 1.6
-		shockwave(70, 0.7, Enum.Material.ForceField, GOLD, Enum.PartType.Ball)
-		shockwave(90, 0.9, Enum.Material.Neon, Color3.fromRGB(255, 200, 120), Enum.PartType.Cylinder)
-		shockwave(24, 0.35, Enum.Material.Neon, WHITE, Enum.PartType.Ball)
-		cc.Saturation = 0.2
+		rimLight.Brightness = 4
+		bloom.Intensity = 1.8
+		shockwave(petH * 7, 0.7, Enum.Material.ForceField, rarity.Outline, false)
+		shockwave(petH * 9, 0.9, Enum.Material.Neon, Color3.fromRGB(255, 200, 120), true)
+		shockwave(petH * 2.4, 0.35, Enum.Material.Neon, WHITE, false)
+		cc.Saturation = 0.25
 		cc.Contrast = 0.15
 	end)
-
 	at(T.Roar, function()
-		dragonLunge = 1
-		shake = math.max(shake, 1.6)
-		fovPunch = 6
-		fire:Emit(20)
+		roarAt = os.clock()
+		shake = math.max(shake, 1.8)
+		fovPunch = 7
+		fire:Emit(24)
 	end)
-
-	at(T.Jackpot, function()
-		title.TextTransparency = 0
-		titleShine.TextTransparency = 0
-		setScale(title, 3)
-		epithet.TextTransparency = 0
+	at(T.Title, function()
+		title:setAlpha(0)
+		shine.TextTransparency = 0
+		title.scale.Scale = 3
+		epithet:setAlpha(0)
+		realm:setAlpha(0)
 		ring.Visible = true
-		setScale(ring, 1.6)
-		shake = math.max(shake, 0.8)
-		sparks:Emit(80)
-		-- Coin rain between camera and dragon.
-		local cf = camera.CFrame
-		for i = 1, 70 do
-			local depth = 5 + math.random() * 10
-			local x = (math.random() - 0.5) * depth * 1.4
-			local p = fxPart({
-				Shape = Enum.PartType.Cylinder,
-				Material = Enum.Material.Foil,
-				Size = Vector3.new(0.16, 1.1, 1.1),
-				CFrame = cf * CFrame.new(x, depth * 0.55 + math.random() * 6, -depth) * CFrame.Angles(math.random() * 6, math.random() * 6, 0),
-				Color = GOLD,
-				Reflectance = 0.25,
-				Parent = stage,
-			})
-			table.insert(coins, {
-				part = p,
-				vel = cf:VectorToWorldSpace(Vector3.new((math.random() - 0.5) * 3, -4 - math.random() * 6, 0)),
-				spin = Vector3.new(math.random() * 10, math.random() * 6, 0),
-				born = os.clock() + i * 0.012,
-			})
-		end
+		ringScale.Scale = 1.6
+		shake = math.max(shake, 0.9)
+		sparks:Emit(90)
 	end)
-
 	at(T.Name, function()
-		nameLabel.TextTransparency = 0
-		setScale(nameLabel, 1.5)
-		oddsFinal.TextTransparency = 0
+		nameLabel:setAlpha(0)
+		nameLabel.scale.Scale = 1.5
+		oddsFinal:setAlpha(0)
 	end)
-
 	at(T.CanSkip, function()
 		canSkip = true
 	end)
@@ -876,248 +720,224 @@ function HatchCinematic.play(result: HatchResult)
 	end)
 
 	local inputConn = UserInputService.InputBegan:Connect(function(input)
-		if
-			canSkip
-			and (
-				input.UserInputType == Enum.UserInputType.MouseButton1
-				or input.UserInputType == Enum.UserInputType.Touch
-				or input.KeyCode == Enum.KeyCode.ButtonA
-				or input.KeyCode == Enum.KeyCode.Space
-			)
-		then
+		if canSkip and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch or input.KeyCode == Enum.KeyCode.ButtonA or input.KeyCode == Enum.KeyCode.Space) then
 			finished = true
 		end
 	end)
 
-	------------------------------------------------------------------ per-frame
+	---------------------------------------------------------------- per frame
 	local start = os.clock()
 	local nextEvent = 1
-	local noiseSeed = math.random() * 100
+	local seed = math.random() * 100
 	local finalOddsText = formatOdds(displayChance)
 	local finalOddsValue = 1 / math.max(displayChance, 1e-12)
+	local warned: { [string]: boolean } = {}
+	local function safe(label: string, fn: (...any) -> (), ...: any)
+		local ok, err = pcall(fn :: any, ...)
+		if not ok and not warned[label] then
+			warned[label] = true
+			warn(`[EclipseEgg] hatch {label} failed: {err}`)
+		end
+	end
 
-	local function update(dt: number)
-		local t = os.clock() - start
-		while events[nextEvent] and t >= events[nextEvent].At do
-			local ev = events[nextEvent]
-			nextEvent += 1
-			-- One broken beat must not stall the whole cinematic.
-			local ok, err = pcall(function()
-				ev.Fn()
-			end)
-			if not ok then
-				warn("[EclipseEgg] hatch event failed:", err)
+	-- egg framing: front of the stand, low angle, egg filling most of the screen (reference beat 1)
+	local eggFront = stand.base.LookVector
+	local eggCenter = stand.base.Position + Vector3.new(0, eggH * 0.5, 0)
+	local eggCam = CFrame.lookAt(eggCenter + eggFront * eggH * 1.75 + Vector3.new(0, eggH * 0.08, 0), eggCenter + Vector3.new(0, eggH * 0.06, 0))
+
+	local function cameraUpdate(t: number, dt: number)
+		camera.CameraType = Enum.CameraType.Scriptable
+		local cf: CFrame
+		local fov: number
+		if not inRealm then
+			local swoop = easeInOut(span(t, 0, T.Land))
+			local push = span(t, T.Land, T.Eclipse)
+			cf = startCam:Lerp(eggCam * CFrame.new(0, 0, -push * eggH * 0.35), swoop)
+			fov = lerp(savedFov, 55, swoop) - push * 6
+		else
+			-- realm: start tight on the eyes, pull back for the silhouette, slam in on the reveal
+			local eyesCF = CFrame.lookAt(STAGE.Position + Vector3.new(0, petH * 0.62, -petH * 1.25), STAGE.Position + Vector3.new(0, petH * 0.6, 0))
+			local wideCF = CFrame.lookAt(STAGE.Position + Vector3.new(0, petH * 0.42, -petH * 2.35), STAGE.Position + Vector3.new(0, petH * 0.3, 0))
+			local pull = easeInOut(span(t, T.Silhouette - 0.3, T.Silhouette + 0.9))
+			local drift = span(t, T.Eyes, T.Silhouette) * petH * 0.12
+			cf = (eyesCF * CFrame.new(0, 0, -drift)):Lerp(wideCF, pull)
+			if t >= T.Burst then
+				local settle = easeOut(span(t, T.Burst, T.Burst + 2.5))
+				cf = cf * CFrame.new(0, 0, petH * 0.25 * (1 - settle))
 			end
+			fov = if t < T.Outline then 50 elseif t < T.Burst then lerp(50, 42, span(t, T.Outline, T.Burst)) else 52
 		end
-		local now = os.clock()
-		local k = 1 - math.exp(-dt * 10)
+		shake = math.max(0, shake - dt * 1.8 * math.max(shake, 0.4))
+		local n = t * 22
+		local scale = if inRealm then petH * 0.05 else eggH * 0.05
+		local offset = Vector3.new(math.noise(n, seed, 0), math.noise(seed, n, 0), 0) * shake * scale
+		local roll = math.noise(n * 0.7, 0, seed) * shake * 0.04
+		camera.CFrame = cf * CFrame.new(offset) * CFrame.Angles(0, 0, roll)
+		fovPunch = lerp(fovPunch, 0, 1 - math.exp(-dt * 8))
+		camera.FieldOfView = math.clamp(fov + fovPunch, 20, 100)
+	end
 
-		-- Egg: drop, wobble harder with every heartbeat.
-		if egg.Parent then
-			local drop = easeOutCubic(span(t, 0, T.Land))
-			local y = lerp(14, 0, drop * drop)
-			local p = span(t, T.BuildStart, T.Eclipse)
-			local amp = math.rad(lerp(3, 24, p * p)) * if t >= T.BuildStart then 1 else 0.2
-			local freq = lerp(7, 26, p)
-			local wobble = CFrame.Angles(math.sin(t * freq) * amp, 0, math.cos(t * freq * 1.31) * amp * 0.7)
-			egg:PivotTo(STAGE * CFrame.new(0, y, 0) * CFrame.Angles(0, t * 0.8, 0) * wobble)
-			eggPulse = math.max(0, eggPulse - dt * 5)
-			egg:ScaleTo(eggScale * (1 + eggPulse * 0.09 + p * 0.1))
-			if eggCracks then
-				local heat = clamp01(p + eggPulse * 0.5)
-				eggCracks.Color = EMBER:Lerp(Color3.fromRGB(255, 245, 220), heat)
+	local function eggUpdate(t: number, dt: number)
+		if not egg.Parent then
+			return
+		end
+		local p = span(t, T.Land, T.Eclipse)
+		local amp = math.rad(lerp(2, 16, p * p))
+		local freq = lerp(8, 30, p)
+		local wobble = CFrame.Angles(math.sin(t * freq) * amp, 0, math.cos(t * freq * 1.31) * amp * 0.7)
+		eggPulse = math.max(0, eggPulse - dt * 5)
+		local hop = eggPulse * eggH * 0.04
+		egg:PivotTo(stand.base * CFrame.new(0, hop, 0) * wobble)
+		local heat = clamp01(p * 0.8 + eggPulse * 0.4)
+		for _, g in eggGlow do
+			g.Color = rarity.Glow:Lerp(Color3.fromRGB(255, 248, 225), heat)
+		end
+		eggLight.Brightness = lerp(0.5, 6, heat)
+		cc.Brightness = -0.12 * span(t, 0, T.Land)
+		cc.TintColor = WHITE:Lerp(Color3.fromRGB(255, 200, 175), p)
+		cc.Saturation = 0.15 * p
+	end
+
+	local function uiUpdate(t: number, dt: number)
+		local k = 1 - math.exp(-dt * 12)
+		odds.scale.Scale = lerp(odds.scale.Scale, 1, k)
+		luck.scale.Scale = lerp(luck.scale.Scale, 1 + math.sin(t * 14) * 0.04, k)
+		-- "1 IN ???????": chromatic glitch
+		if beat == #T.Heartbeats and not inRealm then
+			local j = 0.006
+			odds.frame.Position = UDim2.fromScale(0.5 + (math.random() - 0.5) * j, 0.19 + (math.random() - 0.5) * j)
+			for gi, g in oddsGhosts do
+				g:setText(odds.fill.Text)
+				g:setAlpha(0.35)
+				g.frame.Position = UDim2.fromScale(0.5 + (if gi == 1 then -1 else 1) * (0.004 + math.random() * 0.006), 0.19)
 			end
+			odds:setColor(if math.random() < 0.5 then Color3.fromRGB(255, 50, 80) else Color3.fromRGB(255, 225, 225))
 		end
-
-		-- Odds label pop + glitch on the final "???????" step.
-		local oddsScale = oddsLabel:FindFirstChildOfClass("UIScale")
-		if oddsScale then
-			oddsScale.Scale = lerp(oddsScale.Scale, 1, k * 1.6)
-		end
-		local luckScale = oddsLuck:FindFirstChildOfClass("UIScale")
-		if luckScale then
-			luckScale.Scale = lerp(luckScale.Scale, 1 + math.sin(t * 14) * 0.04, k)
-		end
-		if beatIndex == #T.Heartbeats and oddsLabel.Visible then
-			oddsLabel.Position = UDim2.fromScale(0.5 + (math.random() - 0.5) * 0.012, 0.21 + (math.random() - 0.5) * 0.01)
-			oddsLabel.TextColor3 = if math.random() < 0.5 then Color3.fromRGB(255, 40, 60) else Color3.fromRGB(255, 220, 220)
-		end
-
-		-- Flash decay.
-		flash.BackgroundTransparency = math.min(1, flash.BackgroundTransparency + dt * 2.2)
+		flash.BackgroundTransparency = math.min(1, flash.BackgroundTransparency + dt * 2)
 		blur.Size = math.max(0, blur.Size - dt * 60)
-		bloom.Intensity = lerp(bloom.Intensity, 0.9, k * 0.3)
-
-		-- Vignette: soft during build, heavy in the dark, warm-tinted after the reveal.
-		local vig = if t < T.Eclipse then lerp(0.75, 0.35, span(t, T.BuildStart, T.Eclipse)) else 0.15
-		for _, strip in vignetteStrips do
-			strip.BackgroundTransparency = vig
-			strip.BackgroundColor3 = if t >= T.Burst then Color3.fromRGB(60, 18, 0) else BLACK
+		bloom.Intensity = lerp(bloom.Intensity, 0.9, k * 0.25)
+		if inRealm and t < T.Eyes + 0.6 then
+			blackout.BackgroundTransparency = if t < T.Eyes then 0 else span(t, T.Eyes, T.Eyes + 0.6)
 		end
-
-		-- Lore fades in/out softly.
-		if t >= T.Eyes - 0.2 then
-			setTextAlpha(loreLabel, 1)
+		local vig = if not inRealm then lerp(1, 0.35, span(t, 0, T.Eclipse)) elseif t < T.Burst then 0.1 else 0.3
+		for _, s in strips do
+			s.BackgroundTransparency = vig
+			s.BackgroundColor3 = if t >= T.Burst then Color3.fromRGB(70, 20, 0) else BLACK
 		end
-
-		-- Eyes open in the dark.
-		if dragonEyes and t >= T.Eyes and t < T.Silhouette then
-			dragonEyes.Transparency = 1 - easeOutCubic(span(t, T.Eyes, T.Eyes + 0.7))
+		if t >= T.Outline and t < T.Burst then
+			for i, l in speedLines do
+				local phase = (t * 2.4 + i * 0.137) % 1
+				local a = lineAngles[i]
+				local r = lerp(0.8, 0.16, phase)
+				l.Position = UDim2.fromScale(0.5 + math.cos(a) * r, 0.42 + math.sin(a) * r * 1.5)
+				l.Size = UDim2.fromOffset(lerp(180, 30, phase), 2)
+				l.Rotation = math.deg(a)
+				l.BackgroundTransparency = lerp(0.9, 0.15, phase)
+			end
 		end
+		if t >= T.Title then
+			title.scale.Scale = lerp(title.scale.Scale, 1 + math.sin(t * 5) * 0.025, k * 1.2)
+			shineGradient.Offset = Vector2.new(((t - T.Title) * 0.9 % 2) - 1, 0)
+			ringScale.Scale = lerp(ringScale.Scale, 1, k)
+			ticks.Rotation = t * 8
+			ringCircle.Rotation = -t * 4
+		end
+		if t >= T.Name then
+			local r = easeOut(span(t, T.Name, T.Name + 1))
+			oddsFinal:setText(if r < 1 then formatOdds(1 / math.max(1, finalOddsValue ^ r)) else finalOddsText)
+			nameLabel.scale.Scale = lerp(nameLabel.scale.Scale, 1, k)
+		end
+		if canSkip then
+			continueLabel:setAlpha(0.2 + 0.3 * (1 + math.sin(t * 4)))
+		end
+	end
 
-		-- Eclipse disc + corona grow in for the silhouette, flare at the burst.
-		local sunGrow = easeOutBack(span(t, T.Silhouette, T.Silhouette + 0.6))
-		local flare = if t >= T.Burst then 1 + 0.25 * math.exp(-(t - T.Burst) * 3) else 1
-		sun.Size = Vector3.one * 30 * sunGrow
-		local coronaSize = 33.5 * sunGrow * flare + math.sin(t * 9) * 0.3 * sunGrow
-		corona.Size = Vector3.new(0.2, coronaSize, coronaSize)
-		rayHub.CFrame = sunCF * CFrame.new(0, 0, -1) * CFrame.Angles(0, 0, t * 0.12)
-		local rayAlpha = if t < T.Burst then lerp(1, 0.55, span(t, T.Silhouette, T.Outline)) else lerp(0.2, 0.45, span(t, T.Burst, T.Burst + 2))
+	local function realmUpdate(t: number, dt: number)
+		if not inRealm then
+			return
+		end
+		-- eyes open in the dark
+		if t < T.Burst then
+			local open = easeOut(span(t, T.Eyes + 0.2, T.Eyes + 1.0))
+			local blink = if t > T.Eyes + 1.6 and t < T.Eyes + 1.75 then 1 else 0
+			setTransparency(eyes, 1 - open * (1 - blink))
+		end
+		-- eclipse rises behind for the silhouette, flares at the burst
+		local grow = easeOutBack(span(t, T.Silhouette, T.Silhouette + 0.7))
+		local flare = if t >= T.Burst then 1 + 0.2 * math.exp(-(t - T.Burst) * 3) else 1
+		local d = sunR * 2 * grow
+		sun.Size = Vector3.new(0.5, d, d)
+		local cd = (sunR * 2 + petH * 0.16) * grow * flare + math.sin(t * 9) * 0.2 * grow
+		corona.Size = Vector3.new(0.3, cd, cd)
+		local gd = (sunR * 2 + petH * 0.9) * grow * flare
+		glowDisc.Size = Vector3.new(0.2, gd, gd)
+		glowDisc.Transparency = lerp(0.85, 0.55, grow)
+		rayHub.CFrame = sunCF * CFrame.new(0, 0, -1) * CFrame.Angles(0, 0, t * 0.1)
+		local rayAlpha = if t < T.Burst then lerp(1, 0.6, span(t, T.Silhouette, T.Outline)) else lerp(0.15, 0.45, span(t, T.Burst, T.Burst + 2.5))
 		for _, b in rays do
 			b.Transparency = seq(0, rayAlpha, 1, 1)
 		end
-
-		-- Gold outline traces in, then burns off after the burst.
+		-- gold outline traces in over the black silhouette
 		if highlight.Enabled then
-			local o = if t < T.Burst then 1 - span(t, T.Outline, T.Outline + 0.4) else span(t, T.Burst, T.Burst + 1.2)
-			highlight.OutlineTransparency = o
-			highlight.FillTransparency = if t < T.Burst then 0.75 + 0.2 * math.sin(t * 30) else 1
+			highlight.OutlineTransparency = 1 - span(t, T.Outline, T.Outline + 0.45)
 		end
-
-		-- Speed lines rushing inward.
-		if t >= T.Outline and t < T.Burst then
-			for i, l in speedLines do
-				local phase = ((t * 2.2 + i * 0.137) % 1)
-				local a = lineAngles[i]
-				local r = lerp(0.75, 0.12, phase)
-				l.Position = UDim2.fromScale(0.5 + math.cos(a) * r, 0.45 + math.sin(a) * r * 1.6)
-				l.Size = UDim2.fromOffset(lerp(160, 30, phase), 2)
-				l.Rotation = math.deg(a)
-				l.BackgroundTransparency = lerp(0.9, 0.2, phase)
-			end
-			shake = math.max(shake, lerp(0.2, 0.9, span(t, T.Outline, T.Burst)))
-		end
-
-		-- Dragon: tremble before the burst, rear and lunge on the roar, then breathe.
-		if t >= T.Eyes then
-			dragonLunge = math.max(0, dragonLunge - dt * 1.1)
-			local lungeCurve = math.sin(dragonLunge * math.pi) -- 0 -> 1 -> 0
-			local tremble = if t < T.Burst then span(t, T.Outline, T.Burst) * 0.08 else 0
-			local idle = if t >= T.Burst then math.sin(t * 2) * 0.12 else 0
-			local cf = dragonBase
-				* CFrame.new((math.random() - 0.5) * tremble, idle, -lungeCurve * 1.6)
-				* CFrame.Angles(-lungeCurve * 0.18, 0, 0)
-			dragon:PivotTo(cf)
-			MeshBuilder.spinHalo(dragon, t * 1.4)
-			if dragonEyes and t >= T.Burst then
-				dragonEyes.Color = (rarity.Glow :: Color3):Lerp(WHITE, 0.4 + 0.4 * math.sin(t * 6))
+		-- creature motion: still in the dark, tremble before the burst, roar, then menacing idle
+		local pose
+		local idle = Rig.idle(t)
+		if os.clock() >= roarAt then
+			local rt = os.clock() - roarAt
+			local k = easeOut(clamp01(rt / 0.25)) * (1 - easeInOut(span(rt, 1.5, 2.4)) * 0.75)
+			pose = Rig.blend(idle, Rig.roar(t, 1), k)
+		else
+			pose = idle
+			if t >= T.Outline then
+				local tremble = span(t, T.Outline, T.Burst) * 0.02
+				pose.Body = (pose.Body or CFrame.identity) * CFrame.new((math.random() - 0.5) * tremble, 0, 0)
 			end
 		end
-
-		-- Shards, coins (simple ballistic), shockwaves.
-		for i = #shards, 1, -1 do
-			local s = shards[i]
-			local age = now - s.born
-			s.vel += Vector3.new(0, -30, 0) * dt
-			s.part.CFrame = (s.part.CFrame + s.vel * dt) * CFrame.Angles(s.spin.X * dt, s.spin.Y * dt, 0)
-			s.part.Transparency = span(age, 0.6, 1.4)
-			if age > 1.4 then
-				s.part:Destroy()
-				table.remove(shards, i)
-			end
-		end
-		for i = #coins, 1, -1 do
-			local c = coins[i]
-			local age = now - c.born
-			if age >= 0 then
-				c.vel += Vector3.new(0, -18, 0) * dt
-				c.part.CFrame = (c.part.CFrame + c.vel * dt) * CFrame.Angles(c.spin.X * dt, c.spin.Y * dt, 0)
-				if age > 3.5 then
-					c.part:Destroy()
-					table.remove(coins, i)
-				end
-			end
-		end
+		rig:pose(pose, STAGE)
+		-- shockwaves
+		local now = os.clock()
 		for i = #shockwaves, 1, -1 do
 			local w = shockwaves[i]
 			local p = span(now - w.born, 0, w.life)
-			local size = lerp(w.from, w.to, easeOutCubic(p))
-			w.part.Size = if w.part.Shape == Enum.PartType.Cylinder then Vector3.new(0.3, size, size) else Vector3.one * size
+			local s = 1 + (w.size - 1) * easeOut(p)
+			w.part.Size = if w.flat then Vector3.new(0.3, s, s) else Vector3.one * s
 			w.part.Transparency = p
 			if p >= 1 then
 				w.part:Destroy()
 				table.remove(shockwaves, i)
 			end
 		end
-
-		-- Jackpot text: slam in, shimmer, odds roll up like a slot counter.
-		if t >= T.Jackpot then
-			local s = title:FindFirstChildOfClass("UIScale")
-			if s then
-				s.Scale = lerp(s.Scale, 1 + math.sin(t * 5) * 0.03, k * 1.4)
-				setScale(titleShine, s.Scale)
-			end
-			titleGradient.Rotation = 90 + math.sin(t * 2) * 8
-			shine.Offset = Vector2.new(((t - T.Jackpot) * 0.9 % 2) - 1, 0)
-			local rs = ring:FindFirstChildOfClass("UIScale")
-			if rs then
-				rs.Scale = lerp(rs.Scale, 1, k)
-			end
-			ticks.Rotation = t * 8
-			ringCircle.Rotation = -t * 4
-		end
-		if t >= T.Name then
-			local roll = easeOutCubic(span(t, T.Name, T.Name + 1))
-			oddsFinal.Text = if roll < 1 then formatOdds(1 / math.max(1, finalOddsValue ^ roll)) else finalOddsText
-			local ns = nameLabel:FindFirstChildOfClass("UIScale")
-			if ns then
-				ns.Scale = lerp(ns.Scale, 1, k)
+		if t >= T.Burst then
+			cc.Brightness = 0.3 * math.exp(-(t - T.Burst) * 4)
+			cc.TintColor = Color3.fromRGB(255, 238, 218)
+			for _, e in eyes do
+				e.Color = rarity.Glow:Lerp(WHITE, 0.35 + 0.35 * math.sin(t * 6))
 			end
 		end
-		if canSkip then
-			setTextAlpha(continueLabel, 0.25 + 0.35 * (1 + math.sin(t * 4)))
-		end
-
-		-- Colour grade through the beats.
-		if t < T.Eclipse then
-			local p = span(t, T.BuildStart, T.Eclipse)
-			cc.TintColor = WHITE:Lerp(Color3.fromRGB(255, 205, 170), p)
-			cc.Saturation = lerp(0, 0.2, p)
-			cc.Brightness = -0.05 * p
-		elseif t >= T.Burst then
-			cc.Brightness = 0.25 * math.exp(-(t - T.Burst) * 4)
-			cc.TintColor = Color3.fromRGB(255, 236, 214)
-		end
-
-		-- Camera: egg framing until the eclipse, then the creature; shake and FOV punches on top.
-		local camCF: CFrame
-		if t < T.Eclipse then
-			local push = span(t, T.BuildStart, T.Eclipse)
-			camCF = CFrame.lookAt((STAGE * CFrame.new(0, 3.4, lerp(13, 10.5, push))).Position, (STAGE * CFrame.new(0, 2.4, 0)).Position)
-		else
-			local push = if t < T.Burst then span(t, T.Eyes, T.Burst) else 1 - span(t, T.Burst, T.Burst + 2) * 0.3
-			camCF = CFrame.lookAt((STAGE * CFrame.new(0, 4.4, lerp(21, 17, push))).Position, (STAGE * CFrame.new(0, 4.2, 0)).Position)
-		end
-		shake = math.max(0, shake - dt * 1.8 * math.max(shake, 0.4))
-		local n = t * 22
-		local offset = Vector3.new(
-			math.noise(n, noiseSeed, 0),
-			math.noise(noiseSeed, n, 0),
-			0
-		) * shake * 0.6
-		local roll = math.noise(n * 0.7, 0, noiseSeed) * shake * 0.05
-		camera.CFrame = camCF * CFrame.new(offset) * CFrame.Angles(0, 0, roll)
-		fovPunch = lerp(fovPunch, 0, k * 0.8)
-		local baseFov = if t < T.Eclipse then 62 elseif t < T.Burst then lerp(60, 48, span(t, T.Outline, T.Burst)) else 58
-		camera.FieldOfView = baseFov + fovPunch
 	end
 
-	RunService:BindToRenderStep("EclipseHatch", Enum.RenderPriority.Camera.Value + 1, update)
+	local function step(dt: number)
+		local t = os.clock() - start
+		safe("camera", cameraUpdate, t, dt) -- first, so nothing else can leave the camera behind
+		while events[nextEvent] and t >= events[nextEvent].At do
+			local ev = events[nextEvent]
+			nextEvent += 1
+			safe("event@" .. ev.At, ev.Fn)
+		end
+		safe("egg", eggUpdate, t, dt)
+		safe("ui", uiUpdate, t, dt)
+		safe("realm", realmUpdate, t, dt)
+	end
+
+	-- Last priority: runs after the default camera and any custom camera scripts in the place.
+	RunService:BindToRenderStep(RENDER_STEP, Enum.RenderPriority.Last.Value, step)
 	while not finished and os.clock() - start < T.Duration + 15 do
 		task.wait()
 	end
 
-	------------------------------------------------------------------ outro
+	---------------------------------------------------------------- outro
 	inputConn:Disconnect()
 	local outStart = os.clock()
 	while os.clock() - outStart < 0.35 do
@@ -1125,7 +945,7 @@ function HatchCinematic.play(result: HatchResult)
 		task.wait()
 	end
 	fade.BackgroundTransparency = 0
-	RunService:UnbindFromRenderStep("EclipseHatch")
+	RunService:UnbindFromRenderStep(RENDER_STEP)
 	for _, s in sounds do
 		s:Stop()
 	end
@@ -1142,18 +962,21 @@ function HatchCinematic.play(result: HatchResult)
 			controls:Enable()
 		end)
 	end
+	if stand.displayEgg then
+		stand.displayEgg.Parent = displayParent
+	end
+	dragon:Destroy()
 	for _, inst in cleanup do
 		if inst ~= gui then
 			inst:Destroy()
 		end
 	end
-	-- Fade back in over the restored view.
-	local inStart = os.clock()
 	for _, child in gui:GetChildren() do
 		if child ~= fade then
 			child:Destroy()
 		end
 	end
+	local inStart = os.clock()
 	while os.clock() - inStart < 0.4 do
 		fade.BackgroundTransparency = (os.clock() - inStart) / 0.4
 		task.wait()

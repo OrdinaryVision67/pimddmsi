@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("EclipseEgg")
 local Config = require(Shared:WaitForChild("Config"))
 local Timeline = require(Shared:WaitForChild("HatchTimeline")) :: any
+local Assets = require(Shared:WaitForChild("Assets"))
 local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
 
 local remotes = Instance.new("Folder")
@@ -22,6 +23,12 @@ hatchFailed.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
 PlayerData.start()
+
+-- Imported Blender models (File > Import 3D) land in Workspace; keep them as templates instead.
+Assets.collectImported()
+Workspace.ChildAdded:Connect(function()
+	task.defer(Assets.collectImported)
+end)
 
 local function formatNumber(n: number): string
 	local s = tostring(math.floor(n))
@@ -102,7 +109,7 @@ local function buildStand(): (Model, BasePart)
 	local anchor = part({
 		Name = "EggAnchor",
 		Size = Vector3.new(4, 5, 4),
-		CFrame = cf * CFrame.new(0, 1.4, 0),
+		CFrame = cf * CFrame.new(0, 1.3 + 2.5, 0), -- bottom face = stand top, where the egg sits
 		Transparency = 1,
 		CanCollide = false,
 		Parent = stand,
@@ -126,7 +133,7 @@ local function buildStand(): (Model, BasePart)
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "Label"
 	billboard.Size = UDim2.fromScale(7, 2.2)
-	billboard.StudsOffsetWorldSpace = Vector3.new(0, 6.2, 0)
+	billboard.StudsOffsetWorldSpace = Vector3.new(0, 4.8, 0)
 	billboard.LightInfluence = 0
 	billboard.MaxDistance = 80
 	billboard.Parent = anchor

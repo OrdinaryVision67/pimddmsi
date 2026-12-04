@@ -1,5 +1,5 @@
 --!strict
--- Eclipse Egg client: draws the egg on its stand, runs pet followers and plays the hatch cinematic.
+-- Eclipse Egg client: puts the imported egg on its stand, runs pet followers, plays the hatch.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -9,7 +9,8 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("EclipseEgg")
 local Config = require(Shared:WaitForChild("Config"))
-local MeshBuilder = require(Shared:WaitForChild("MeshBuilder"))
+local Assets = require(Shared:WaitForChild("Assets"))
+local Version = require(Shared:WaitForChild("Version"))
 local HatchCinematic = require(script.Parent:WaitForChild("HatchCinematic"))
 local PetFollow = require(script.Parent:WaitForChild("PetFollow"))
 
@@ -18,54 +19,61 @@ local remotes = ReplicatedStorage:WaitForChild("EclipseEggRemotes")
 local hatchResult = remotes:WaitForChild("HatchResult") :: RemoteEvent
 local hatchFailed = remotes:WaitForChild("HatchFailed") :: RemoteEvent
 
--- Build both meshes up front so the first hatch starts instantly.
-task.spawn(function()
-	local ok, err = pcall(function()
-		MeshBuilder.getTemplate("EclipseEgg")
-		for _, pet: any in Config.Pets do
-			MeshBuilder.getTemplate(pet.Mesh)
-		end
-	end)
-	if not ok then
-		warn("[EclipseEgg] Mesh build failed:", err)
-	end
-end)
+print(`[EclipseEgg] client {Version.Version}`)
 
 PetFollow.start()
 
--- Floating egg on the stand.
+local displayEgg: Model? = nil
+local standBase: CFrame? = nil
+
+-- Egg on the stand: gently floating, cracks pulsing.
 task.spawn(function()
 	local stand = Workspace:WaitForChild("EclipseEggStandModel")
 	local anchor = stand:WaitForChild("EggAnchor") :: BasePart
-	local egg = MeshBuilder.getTemplate("EclipseEgg"):Clone()
-	egg:ScaleTo(Config.Egg.EggScale)
+	local template = Assets.get(Config.Egg.Model, 15)
+	if not template then
+		warn(
+			"[EclipseEgg] Egg model not found. Import assets/models/EclipseEgg.fbx with File > Import 3D "
+				.. "(see README), then press Play again. Showing a placeholder."
+		)
+		template = Assets.placeholder(Config.Egg.Model)
+	end
+	assert(template)
+	local egg = template:Clone()
+	Assets.setHeight(egg, Config.Egg.StandHeight)
+	egg.Name = "EclipseDisplayEgg"
 	egg.Parent = stand
-	local cracks = egg:FindFirstChild("Cracks") :: BasePart?
-	local base = anchor.CFrame * CFrame.new(0, -anchor.Size.Y / 2 + 0.3, 0)
-
-	local sparkle = Instance.new("ParticleEmitter")
-	sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	sparkle.Color = ColorSequence.new(Color3.fromRGB(255, 210, 120), Color3.fromRGB(255, 110, 20))
-	sparkle.LightEmission = 1
-	sparkle.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.25), NumberSequenceKeypoint.new(1, 0) })
-	sparkle.Rate = 8
-	sparkle.Lifetime = NumberRange.new(1, 2)
-	sparkle.Speed = NumberRange.new(0.5, 1.5)
-	sparkle.SpreadAngle = Vector2.new(180, 180)
-	sparkle.Acceleration = Vector3.new(0, 1.5, 0)
-	sparkle.Parent = anchor
-
+	displayEgg = egg
+	local base = anchor.CFrame * CFrame.new(0, -anchor.Size.Y / 2, 0)
+	standBase = base
+	local glow: { BasePart } = {}
+	for _, d in egg:GetDescendants() do
+		if d:IsA("BasePart") and d:GetAttribute("EclipseGlow") then
+			table.insert(glow, d)
+		end
+	end
 	RunService.RenderStepped:Connect(function()
+		if egg.Parent == nil then
+			return -- hidden while the hatch plays
+		end
 		local t = os.clock()
-		egg:PivotTo(base * CFrame.new(0, 0.6 + math.sin(t * 1.6) * 0.25, 0) * CFrame.Angles(0, t * 0.5, math.sin(t * 1.1) * 0.05))
-		if cracks then
-			local pulse = (math.sin(t * 3) + 1) / 2
-			cracks.Color = Color3.fromRGB(255, 90, 10):Lerp(Color3.fromRGB(255, 200, 110), pulse)
+		egg:PivotTo(base * CFrame.new(0, 0.15 + math.sin(t * 1.6) * 0.12, 0) * CFrame.Angles(0, math.sin(t * 0.4) * 0.25, 0))
+		local pulse = (math.sin(t * 3) + 1) / 2
+		for _, g in glow do
+			g.Color = Color3.fromRGB(255, 110, 20):Lerp(Color3.fromRGB(255, 210, 120), pulse)
 		end
 	end)
 end)
 
--- Small toast for failed purchases.
+-- Preload the dragon so the first hatch starts instantly.
+task.spawn(function()
+	for _, pet in Config.Pets do
+		if not Assets.get((pet :: any).Model, 15) then
+			warn(`[EclipseEgg] Pet model "{(pet :: any).Model}" not found. Import assets/models/{(pet :: any).Model}.fbx (see README).`)
+		end
+	end
+end)
+
 local function toast(message: string)
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "EclipseEggToast"
@@ -79,7 +87,7 @@ local function toast(message: string)
 	label.BackgroundTransparency = 0.15
 	label.Font = Enum.Font.FredokaOne
 	label.TextScaled = true
-	label.TextColor3 = Color3.fromRGB(255, 120, 120)
+	label.TextColor3 = Color3.fromRGB(255, 140, 140)
 	label.Text = message
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0.3, 0)
@@ -103,11 +111,20 @@ hatchFailed.OnClientEvent:Connect(function(message: string)
 end)
 
 hatchResult.OnClientEvent:Connect(function(result)
+	local base = standBase
+	if not base then
+		local stand = Workspace:FindFirstChild("EclipseEggStandModel")
+		local anchor = stand and stand:FindFirstChild("EggAnchor") :: BasePart?
+		base = if anchor then anchor.CFrame * CFrame.new(0, -anchor.Size.Y / 2, 0) else CFrame.new()
+	end
 	local ok, err = pcall(function()
-		HatchCinematic.play(result)
+		HatchCinematic.play(result, { base = base :: CFrame, displayEgg = displayEgg })
 	end)
 	if not ok then
 		warn("[EclipseEgg] Hatch cinematic failed:", err)
 		HatchCinematic.reset()
+		if displayEgg and displayEgg.Parent == nil then
+			displayEgg.Parent = Workspace:FindFirstChild("EclipseEggStandModel")
+		end
 	end
 end)
