@@ -6,6 +6,10 @@
 !assets/**/*.rbxm
 sourcemap.json
 
+# Locally downloaded Rojo binary (Windows fallback install)
+/rojo.exe
+/rojo
+
 # Blender backups
 *.blend1
 

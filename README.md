@@ -4,13 +4,39 @@ A Roblox pet egg (Eclipse Egg) that hatches the **Eclipse Requiem Dragon**, with
 
 ## Connect Roblox Studio with Rojo
 
-You only do steps 1–3 once.
+### Windows + VS Code (step by step)
+
+Ignore the extension's "Install Rojo" button. Its Aftman installer often fails on Windows (`spawn C:\Windows\system32\cmd.exe ENOENT`). Use Rokit instead:
+
+1. **Install Rokit once.** Open **PowerShell** from the Start menu and paste:
+   ```powershell
+   Invoke-RestMethod https://raw.githubusercontent.com/rojo-rbx/rokit/main/scripts/install.ps1 | Invoke-Expression
+   ```
+   Then **close VS Code completely and reopen it**, so it picks up the new PATH.
+2. **Open the terminal inside VS Code** with **Terminal → New Terminal** (or <kbd>Ctrl</kbd>+<kbd>`</kbd>). It opens in this repo folder. Run:
+   ```powershell
+   rokit install        # installs Rojo 7.7.1 from rokit.toml; answer "y" if it asks to trust rojo-rbx/rojo
+   rojo --version       # should print: Rojo 7.7.1
+   ```
+3. **Install the Studio plugin once.** Close Studio, then run:
+   ```powershell
+   rojo plugin install
+   ```
+4. **Start the server.** Run this in the VS Code terminal and leave the terminal open while you work:
+   ```powershell
+   rojo serve
+   ```
+   It prints `Rojo server listening on port 34872`.
+5. **In Studio:** open your place, go to **Plugins** tab → **Rojo** → **Connect** (`localhost` / `34872`), and accept the sync.
+
+**If Rokit won't install either:** download `rojo-7.7.1-windows-x86_64.zip` from the [Rojo 7.7.1 release](https://github.com/rojo-rbx/rojo/releases/tag/v7.7.1). Put the `rojo.exe` from it into this repo folder (git ignores it), then run `.\rojo.exe plugin install` and `.\rojo.exe serve` in the VS Code terminal.
+
+### Other setups
 
 1. **Install the Rojo CLI (7.7.1)**, using one of these:
-   - **VS Code (easiest):** install the *Rojo* extension by evaera. It installs the CLI and the Studio plugin for you. Then open this folder and run **Rojo: Open menu → Start server** from the command palette.
-   - **Rokit:** install [Rokit](https://github.com/rojo-rbx/rokit), then run `rokit install` in this folder. It reads `rokit.toml` and installs the pinned Rojo.
+   - **Rokit (recommended):** install [Rokit](https://github.com/rojo-rbx/rokit), then run `rokit install` in this folder. It reads `rokit.toml` and installs the pinned Rojo.
    - **Manual:** download `rojo-7.7.1-<your-os>.zip` from the [Rojo releases](https://github.com/rojo-rbx/rojo/releases/tag/v7.7.1) and put `rojo` on your PATH.
-2. **Install the Studio plugin:** run `rojo plugin install` with Studio closed, or install "Rojo" from the Creator Store. (Skip this if you used the VS Code extension.)
+2. **Install the Studio plugin:** with Studio closed, run `rojo plugin install`, or install "Rojo" from the Creator Store.
 3. **Clone this repo and check out the working branch:**
    ```sh
    git clone https://github.com/OrdinaryVision67/pimddmsi.git
