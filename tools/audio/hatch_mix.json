@@ -1,0 +1,33 @@
+{
+	"_comment": "Stems for the Requiem hatch track. 'at' names a cue in src/shared/HatchTimeline.json (+ offset seconds); LoreChars is derived (one time per typed character). align=peak lines the stem's loudest moment up with the cue, align=end ends the stem on it. rate<1 slows and deepens a stem.",
+	"stems": [
+		{"name": "summon_whoosh", "sound": "whoosh/deep", "at": "Summon", "gain": -6},
+		{"name": "land_boom", "sound": "boom/deep", "at": "Land", "align": "peak", "gain": -2},
+		{"name": "build_riser", "sound": "rise/air", "args": ["--dur", "2.6"], "at": "BuildStart", "gain": -7},
+		{"name": "build_tension", "sound": "rise/tension", "args": ["--dur", "2.6"], "at": "BuildStart", "gain": -10},
+		{"name": "heartbeat", "sound": "heartbeat/pulse", "at": "Heartbeats", "align": "peak", "gain": -1, "rate": 0.85},
+		{"name": "odds_tick", "sound": "tick/metal", "at": "Heartbeats", "gain": -8},
+		{"name": "eclipse_drop", "sound": "sub_drop/long", "at": "Eclipse", "gain": 0},
+		{"name": "eclipse_crack", "sound": "glass/break", "at": "Eclipse", "gain": -6, "rate": 0.7},
+		{"name": "eclipse_thunder", "sound": "thunder/crack", "at": "Eclipse", "align": "peak", "gain": -7, "rate": 0.8},
+		{"name": "dark_drone", "sound": "drone/dark", "args": ["--dur", "5"], "at": "Eclipse", "offset": 0.2, "gain": -11},
+		{"name": "dark_wind", "sound": "wind/mountain", "args": ["--dur", "5"], "at": "Eclipse", "offset": 0.3, "gain": -17},
+		{"name": "typewriter", "sound": "typewriter/key", "at": "LoreChars", "gain": -12},
+		{"name": "eyes_growl", "sound": "lion/roar", "at": "Eyes", "gain": -9, "rate": 0.62, "drive": 4, "seed": 5},
+		{"name": "silhouette_braam", "sound": "braam/brass", "at": "Silhouette", "align": "peak", "gain": -4},
+		{"name": "implode_suck", "sound": "rise/reverse", "args": ["--dur", "1.0"], "at": "Burst", "align": "end", "gain": -3},
+		{"name": "burst_explosion", "sound": "explosion/huge", "at": "Burst", "align": "peak", "gain": 0},
+		{"name": "burst_thunder", "sound": "thunder/crack", "at": "Burst", "align": "peak", "gain": -4, "seed": 2},
+		{"name": "burst_gong", "sound": "boom/wide", "at": "Burst", "align": "peak", "gain": -4},
+		{"name": "roar", "sound": "lion/roar", "at": "Roar", "gain": 1, "rate": 0.82, "drive": 3},
+		{"name": "roar_sub", "sound": "lion/roar", "at": "Roar", "gain": -5, "rate": 0.5, "seed": 7},
+		{"name": "roar_fire", "sound": "fire/large", "args": ["--dur", "3.5"], "at": "Roar", "gain": -12},
+		{"name": "jackpot_slam", "sound": "slam/title", "at": "Jackpot", "align": "peak", "gain": -2},
+		{"name": "jackpot_fanfare", "sound": "win/fanfare", "at": "Jackpot", "offset": 0.05, "gain": -5},
+		{"name": "jackpot_coins_a", "sound": "coins/handful", "at": "Jackpot", "offset": 0.1, "gain": -8},
+		{"name": "jackpot_coins_b", "sound": "coins/handful", "at": "Jackpot", "offset": 0.55, "gain": -9, "seed": 2},
+		{"name": "jackpot_coins_c", "sound": "coins/handful", "at": "Jackpot", "offset": 1.1, "gain": -10, "seed": 3},
+		{"name": "jackpot_sparkle", "sound": "sparkle/magic", "args": ["--dur", "4.4"], "at": "Jackpot", "gain": -14},
+		{"name": "name_bright", "sound": "coin/bright", "at": "Name", "gain": -8}
+	]
+}

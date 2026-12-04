@@ -8,3 +8,7 @@ sourcemap.json
 
 # Blender backups
 *.blend1
+
+# Audio build intermediates (regenerate with tools/audio/build_audio.py)
+assets/audio/stems/
+assets/audio/*.wav

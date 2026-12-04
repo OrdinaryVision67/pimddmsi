@@ -1,0 +1,22 @@
+{
+	"Duration": 14.0,
+	"Summon": 0.0,
+	"Land": 0.45,
+	"BuildStart": 0.8,
+	"Heartbeats": [0.9, 1.5, 2.0, 2.4, 2.75, 3.05, 3.28],
+	"OddsSteps": ["1 IN 2", "1 IN 150", "1 IN 4.2K", "1 IN 63.2K", "1 IN 1.8M", "1 IN 99M", "1 IN ???????"],
+	"Eclipse": 3.4,
+	"Lore": [
+		{ "At": 3.9, "Text": "THE SUN DID NOT SET." },
+		{ "At": 5.0, "Text": "IT WAS DEVOURED." }
+	],
+	"TypeInterval": 0.045,
+	"Eyes": 6.3,
+	"Silhouette": 7.0,
+	"Outline": 7.6,
+	"Burst": 8.6,
+	"Roar": 8.85,
+	"Jackpot": 9.4,
+	"Name": 10.2,
+	"CanSkip": 11.5
+}

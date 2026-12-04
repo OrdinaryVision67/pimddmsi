@@ -41,10 +41,36 @@ To get later updates, run `git pull` while `rojo serve` is running and Studio up
 
 Rojo only touches these three folders. Everything else in your place (maps, other scripts) is left alone. Edits you make *inside* these folders in Studio get overwritten by the files, so change the files instead.
 
-## Assets (Blender)
+## Try the hatch in Studio
 
-`tools/blender/build_assets.py` builds the egg and dragon, exports FBX, and renders concept shots:
+1. **Allow mesh APIs:** in **Game Settings → Security**, turn on **Allow Mesh / Image APIs**. The egg and dragon meshes are built at runtime with EditableMesh, so you don't import any meshes. If this setting is off, Output warns and shows placeholder shapes.
+2. **Hatch sound (recommended):** import `assets/audio/HatchRequiem.ogg` with **Asset Manager → Import**. Copy its id into `Config.Sounds.HatchTrack` in `src/shared/Config.luau` (for example `"rbxassetid://123"`). Until you do, a few public library sounds are played on the same beats.
+3. **Play:** an Eclipse Egg stand appears 18 studs in front of your SpawnLocation. To place it yourself, add a Part named `EclipseEggStand` to Workspace. Hold **E** at the egg; Studio gives you 1,000,000 test Coins and never saves them.
+
+### How it fits together
+
+| File | What it does |
+| --- | --- |
+| `src/shared/Config.luau` | Price, pet pool and weights, colours and materials, sounds, starting coins |
+| `src/shared/HatchTimeline.json` | Beat times of the hatch. The cinematic and the audio mix both read this file |
+| `src/shared/Meshes/*.luau` | Mesh data generated from Blender. Don't edit it by hand |
+| `src/shared/MeshBuilder.luau` | Turns mesh data into Models on each client (EditableMesh) |
+| `src/server/Main.server.luau` | Egg stand, purchase checks, weighted roll, equips the pet after the reveal |
+| `src/server/PlayerData.luau` | Coins leaderstat, owned pets, DataStore saving (live servers only) |
+| `src/client/HatchCinematic.luau` | The Requiem hatch: VFX, camera, lighting, GUI |
+| `src/client/PetFollow.luau` | Equipped pets float behind their owners for everyone |
+
+## Rebuilding assets
+
+These steps need Blender 5.3, plus [earshot](https://github.com/Leonxlnx/earshot) for audio.
 
 ```sh
-blender -b --python tools/blender/build_assets.py -- .
+# Meshes: regenerates src/shared/Meshes/*.luau, FBX exports and concept renders
+blender -b --python tools/blender/build_assets.py -- .            # add --no-render to skip renders
+# Audio: renders stems with earshot and mixes them onto HatchTimeline.json
+python tools/audio/build_audio.py --earshot "$(command -v earshot)"
+# Offline check of the mesh data (decode, bounds, winding), using the Luau CLI
+luau tools/tests/mesh_data_test.luau
 ```
+
+If you change a beat time in `HatchTimeline.json`, re-run the audio build and upload the new track so the sound stays in sync.
