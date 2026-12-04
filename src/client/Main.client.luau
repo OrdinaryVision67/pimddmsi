@@ -13,6 +13,7 @@ local Assets = require(Shared:WaitForChild("Assets"))
 local Version = require(Shared:WaitForChild("Version"))
 local HatchCinematic = require(script.Parent:WaitForChild("HatchCinematic"))
 local PetFollow = require(script.Parent:WaitForChild("PetFollow"))
+local Diag = require(script.Parent:WaitForChild("Diag"))
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("EclipseEggRemotes")
@@ -20,6 +21,7 @@ local hatchResult = remotes:WaitForChild("HatchResult") :: RemoteEvent
 local hatchFailed = remotes:WaitForChild("HatchFailed") :: RemoteEvent
 
 print(`[EclipseEgg] client {Version.Version}`)
+Diag.set("Version", Version.Version)
 
 PetFollow.start()
 
@@ -27,17 +29,18 @@ local displayEgg: Model? = nil
 local standBase: CFrame? = nil
 
 -- Egg on the stand: gently floating, cracks pulsing.
-task.spawn(function()
+local function showDisplayEgg()
 	local stand = Workspace:WaitForChild("EclipseEggStandModel")
 	local anchor = stand:WaitForChild("EggAnchor") :: BasePart
+	local base = anchor.CFrame * CFrame.new(0, -anchor.Size.Y / 2, 0)
+	standBase = base
 	local template = Assets.get(Config.Egg.Model, 15)
-	if not template then
-		warn(
-			"[EclipseEgg] Egg model not found. Import assets/models/EclipseEgg.fbx with File > Import 3D "
-				.. "(see README), then press Play again. Showing a placeholder."
-		)
+	if template then
+		Diag.set("Egg model", "found, " .. Diag.describe(template))
+	else
+		Diag.set("Egg model", "NOT FOUND in ReplicatedStorage.EclipseEggAssets. Import assets/models/EclipseEgg.fbx (File > Import 3D).", true)
 		template = Assets.placeholder(Config.Egg.Model)
-		-- Say so in the world too: the Output window is easy to miss.
+		-- Say so in the world too.
 		local notice = Instance.new("BillboardGui")
 		notice.Name = "ImportNotice"
 		notice.Size = UDim2.fromScale(16, 3.2)
@@ -59,16 +62,31 @@ task.spawn(function()
 	local egg = template:Clone()
 	Assets.setHeight(egg, Config.Egg.StandHeight)
 	egg.Name = "EclipseDisplayEgg"
+	egg:PivotTo(base)
 	egg.Parent = stand
 	displayEgg = egg
-	local base = anchor.CFrame * CFrame.new(0, -anchor.Size.Y / 2, 0)
-	standBase = base
 	local glow: { BasePart } = {}
+	local visible = 0
 	for _, d in egg:GetDescendants() do
-		if d:IsA("BasePart") and d:GetAttribute("EclipseGlow") then
-			table.insert(glow, d)
+		if d:IsA("BasePart") then
+			if d:GetAttribute("EclipseGlow") then
+				table.insert(glow, d)
+			end
+			if d.Transparency < 1 then
+				visible += 1
+			end
 		end
 	end
+	local bbCF, bbSize = egg:GetBoundingBox()
+	local offset = bbCF.Position - base.Position
+	Diag.set(
+		"Egg on stand",
+		string.format(
+			"%d visible parts, size %.1f x %.1f x %.1f, centre is %.1f studs from the stand top",
+			visible, bbSize.X, bbSize.Y, bbSize.Z, offset.Magnitude
+		),
+		visible == 0 or bbSize.Y < 1 or bbSize.Y > 30 or offset.Magnitude > 20
+	)
 	RunService.RenderStepped:Connect(function()
 		if egg.Parent == nil then
 			return -- hidden while the hatch plays
@@ -80,13 +98,25 @@ task.spawn(function()
 			g.Color = Color3.fromRGB(255, 110, 20):Lerp(Color3.fromRGB(255, 210, 120), pulse)
 		end
 	end)
+end
+task.spawn(function()
+	local ok, err = pcall(showDisplayEgg :: any)
+	if not ok then
+		Diag.set("Egg on stand", "ERROR " .. tostring(err), true)
+	end
 end)
 
 -- Preload the dragon so the first hatch starts instantly.
 task.spawn(function()
-	for _, pet in Config.Pets do
-		if not Assets.get((pet :: any).Model, 15) then
-			warn(`[EclipseEgg] Pet model "{(pet :: any).Model}" not found. Import assets/models/{(pet :: any).Model}.fbx (see README).`)
+	for id, pet in Config.Pets do
+		local name = (pet :: any).Model
+		local ok, result = pcall(Assets.get, name, 15)
+		if not ok then
+			Diag.set("Pet model", "ERROR " .. tostring(result), true)
+		elseif result then
+			Diag.set("Pet model", "found, " .. Diag.describe(result))
+		else
+			Diag.set("Pet model", `NOT FOUND. Import assets/models/{name}.fbx (File > Import 3D).`, true)
 		end
 	end
 end)
@@ -138,7 +168,7 @@ hatchResult.OnClientEvent:Connect(function(result)
 		HatchCinematic.play(result, { base = base :: CFrame, displayEgg = displayEgg })
 	end)
 	if not ok then
-		warn("[EclipseEgg] Hatch cinematic failed:", err)
+		Diag.set("Hatch", "ERROR " .. tostring(err), true)
 		HatchCinematic.reset()
 		if displayEgg and displayEgg.Parent == nil then
 			displayEgg.Parent = Workspace:FindFirstChild("EclipseEggStandModel")

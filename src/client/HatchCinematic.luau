@@ -25,6 +25,7 @@ local Assets = require(Shared:WaitForChild("Assets"))
 local Rig = require(Shared:WaitForChild("Rig"))
 local T = require(Shared:WaitForChild("HatchTimeline")) :: any
 local UiText = require(script.Parent:WaitForChild("UiText"))
+local Diag = require(script.Parent:WaitForChild("Diag"))
 
 local player = Players.LocalPlayer
 
@@ -761,7 +762,7 @@ function HatchCinematic.play(result: HatchResult, stand: Stand)
 		local ok, err = pcall(fn :: any, ...)
 		if not ok and not warned[label] then
 			warned[label] = true
-			warn(`[EclipseEgg] hatch {label} failed: {err}`)
+			Diag.set("Hatch " .. label, "ERROR " .. tostring(err), true)
 		end
 	end
 

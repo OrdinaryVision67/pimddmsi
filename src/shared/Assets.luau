@@ -224,6 +224,7 @@ function Assets.collectImported(scope: Instance?)
 		if found and found:IsA("Model") then
 			found.Name = name
 			found.Parent = f
+			print(`[EclipseEgg] moved imported model "{name}" into ReplicatedStorage.EclipseEggAssets (copies are shown in game)`)
 		end
 	end
 end

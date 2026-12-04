@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("EclipseEgg")
 local Config = require(Shared:WaitForChild("Config"))
 local Assets = require(Shared:WaitForChild("Assets"))
 local Rig = require(Shared:WaitForChild("Rig"))
+local Diag = require(script.Parent:WaitForChild("Diag"))
 
 type Follower = { model: Model, petId: string, rig: any, cf: CFrame?, t: number, warned: boolean? }
 
@@ -54,7 +55,11 @@ local function refresh(player: Player)
 	light.Brightness = 1.2
 	light.Parent = model.PrimaryPart
 	model.Parent = folder
-	followers[player] = { model = model, petId = petId :: string, rig = Rig.new(model, pet.Model), cf = nil, t = math.random() * 10 }
+	local rig = Rig.new(model, pet.Model)
+	followers[player] = { model = model, petId = petId :: string, rig = rig, cf = nil, t = math.random() * 10 }
+	if player == Players.LocalPlayer then
+		Diag.set("Follower", (if rig:hasBones() then "animated with bones, " else "NO BONES (rigid fallback), ") .. Diag.describe(model), not rig:hasBones())
+	end
 end
 
 local function watch(player: Player)
@@ -91,7 +96,7 @@ function PetFollow.start()
 				if not ok then
 					if not f.warned then
 						f.warned = true
-						warn("[EclipseEgg] pet animation failed:", err)
+						Diag.set("Pet animation", "ERROR " .. tostring(err), true)
 					end
 					f.model:PivotTo(nextCF)
 				end
