@@ -20,3 +20,6 @@ assets/audio/*.wav
 # Model build previews and raw storyboard renders (regenerate with tools/blender/*)
 assets/models/previews/
 assets/storyboard/*_raw.png
+
+# Python bytecode
+__pycache__/
