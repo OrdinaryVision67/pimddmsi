@@ -26,8 +26,8 @@ PlayerData.start()
 
 -- Imported Blender models (File > Import 3D) land in Workspace; keep them as templates instead.
 Assets.collectImported()
-Workspace.ChildAdded:Connect(function()
-	task.defer(Assets.collectImported)
+Workspace.ChildAdded:Connect(function(child)
+	task.defer(Assets.collectImported, child)
 end)
 
 local function formatNumber(n: number): string

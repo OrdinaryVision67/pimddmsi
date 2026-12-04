@@ -198,14 +198,32 @@ function Assets.height(model: Model): number
 end
 
 -- Server only: move freshly imported models out of Workspace into the assets folder.
-function Assets.collectImported()
+-- `scope` limits the search (e.g. to a newly added instance); defaults to the whole Workspace.
+function Assets.collectImported(scope: Instance?)
 	local f = folder() :: Folder
-	for name in SPECS do
-		if not f:FindFirstChild(name) then
-			local found = workspace:FindFirstChild(name, true)
-			if found and found:IsA("Model") then
-				found.Parent = f
+	local root: Instance = scope or workspace
+	for name, spec in SPECS do
+		if f:FindFirstChild(name) then
+			continue
+		end
+		local found: Instance? = if root.Name == name then root else root:FindFirstChild(name, true)
+		if not (found and found:IsA("Model")) then
+			-- Renamed on import? Recognise the model by a part it must contain.
+			found = nil
+			for _, d in root:GetDescendants() do
+				if d:IsA("BasePart") and string.sub(d.Name, 1, #spec.From) == spec.From then
+					local model = d:FindFirstAncestorWhichIsA("Model")
+					while model and model.Parent and model.Parent:IsA("Model") do
+						model = model.Parent :: Model
+					end
+					found = model
+					break
+				end
 			end
+		end
+		if found and found:IsA("Model") then
+			found.Name = name
+			found.Parent = f
 		end
 	end
 end

@@ -37,6 +37,23 @@ task.spawn(function()
 				.. "(see README), then press Play again. Showing a placeholder."
 		)
 		template = Assets.placeholder(Config.Egg.Model)
+		-- Say so in the world too: the Output window is easy to miss.
+		local notice = Instance.new("BillboardGui")
+		notice.Name = "ImportNotice"
+		notice.Size = UDim2.fromScale(16, 3.2)
+		notice.StudsOffsetWorldSpace = Vector3.new(0, 9.5, 0)
+		notice.LightInfluence = 0
+		notice.MaxDistance = 120
+		local text = Instance.new("TextLabel")
+		text.Size = UDim2.fromScale(1, 1)
+		text.BackgroundColor3 = Color3.fromRGB(60, 10, 10)
+		text.BackgroundTransparency = 0.2
+		text.Font = Enum.Font.GothamBold
+		text.TextScaled = true
+		text.TextColor3 = Color3.fromRGB(255, 220, 120)
+		text.Text = "PLACEHOLDER: models not imported yet.\nStop, then File > Import 3D:\nassets/models/EclipseEgg.fbx and EclipseRequiemDragon.fbx"
+		text.Parent = notice
+		notice.Parent = anchor
 	end
 	assert(template)
 	local egg = template:Clone()
